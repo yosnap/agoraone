@@ -259,6 +259,12 @@ y Watson.
 - **MCP del cerebro** (`guide`): las órdenes para dar a un perfil de Hermes las herramientas del cerebro en solo
   lectura: [mcp-cerebro.md](mcp-cerebro.md).
 
+## Llamadas (agentring)
+
+Conector `agentring` (web API: URL del relé y clave `ak_…`, solo en el Llavero) con el módulo `llamadas`, apagado por
+defecto. La tarjeta enseña el estado del relé tras «Probar», el del proceso `agentring mcp` que arranca el núcleo y «Conectar
+con Hermes» (vista previa, confirmación y copia previa). Detalle y garantías en `docs/llamadas.md`.
+
 ## Añadir un conector
 
 Pasos para un conector nuevo de web API (por ejemplo, uno de SEO). No hace falta tocar la pantalla de Conectores:

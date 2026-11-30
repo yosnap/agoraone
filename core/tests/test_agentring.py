@@ -1,0 +1,261 @@
+"""Módulo Llamadas: sondeo del relé, proceso hijo `agentring mcp` y «Conectar con Hermes». Nunca se ejecuta el agentring
+real ni se habla con un relé real: un servidor falso en loopback y un ejecutable falso en una carpeta temporal."""
+
+import http.server
+import json
+import logging
+import os
+import stat
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+from test_assistant import MemorySecrets
+from test_central_api import HEADERS, app_with
+
+from agora_core import agentring_hermes, agentring_transport, modules, web_api
+from agora_core.agentring_process import Supervisor
+from agora_core.db import DB_NAME, connect
+from agora_core.web_api import Connection, WebApiError
+
+KEY = "ak_" + "a1b2c3d4" * 4
+LEAK = "ak_secretisimo123456"
+
+
+class Relay(http.server.BaseHTTPRequestHandler):
+    seen: list = []
+
+    def do_GET(self):  # noqa: N802
+        Relay.seen.append((self.path, self.headers.get("Authorization")))
+        if self.path != "/v1/status":
+            self.send_response(404)
+            self.end_headers()
+            return
+        if self.headers.get("Authorization") != f"Bearer {KEY}":
+            self.send_response(401)
+            self.end_headers()
+            return
+        body = json.dumps({"relay_id": "r1", "version": "0.2.0", "agent_name": "Hermes", "agent_online": True,
+                           "device_count": 2, "active_call": None}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture()
+def relay():
+    Relay.seen = []
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Relay)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def test_sondeo_correcto_sin_la_clave(relay):
+    found = agentring_transport.probe(Connection(relay, KEY))
+    assert found == {"version": "0.2.0", "agentName": "Hermes", "agentOnline": True, "deviceCount": 2}
+    assert KEY not in json.dumps(found)
+    assert Relay.seen == [("/v1/status", f"Bearer {KEY}")], "solo GET /v1/status"
+
+
+def test_clave_mala_da_un_error_claro_sin_la_clave(relay):
+    wrong = "ak_" + "z" * 32
+    with pytest.raises(WebApiError) as raised:
+        agentring_transport.probe(Connection(relay, wrong))
+    assert str(raised.value) and wrong not in str(raised.value)
+
+
+def test_http_solo_en_loopback_o_red_privada():
+    spec = agentring_transport.SPEC
+    assert web_api.normalize_url(spec, "http://192.168.1.20:8787")
+    assert web_api.normalize_url(spec, "http://127.0.0.1:8787")
+    with pytest.raises(Exception):  # noqa: B017
+        web_api.normalize_url(spec, "http://relay.example.com")
+
+
+def test_la_clave_no_sale_en_rutas_ni_registro(tmp_path, relay, caplog):
+    caplog.set_level(logging.DEBUG)
+    settings, app = app_with(tmp_path, MemorySecrets())
+    with TestClient(app, base_url=f"http://{settings.authority}") as client:
+        put = client.put("/connectors/agentring", json={"url": relay, "key": KEY}, headers=HEADERS)
+        assert put.status_code == 200, put.text
+        tested = client.post("/connectors/agentring/test", headers=HEADERS)
+        assert tested.status_code == 200, tested.text
+        listing = client.get("/connectors", headers=HEADERS).text
+        status = client.get("/agentring/status", headers=HEADERS).text
+    for text in (put.text, tested.text, listing, status, caplog.text):
+        assert KEY not in text
+
+
+def fake_agentring(folder, log):
+    """Un `agentring` de mentira: `mcp` se queda vivo anotando su entorno; `connect hermes` anota argumentos y escribe."""
+    script = folder / "agentring"
+    script.write_text(f"""#!{sys.executable}
+import json, os, sys, time, pathlib
+log = pathlib.Path({str(log)!r})
+args = sys.argv[1:]
+if args[:1] == ["mcp"]:
+    log.write_text(json.dumps({{"args": args, "relay": os.environ.get("AGENTRING_RELAY_URL"), "home": os.environ.get("AGENTRING_HOME"),
+                               "hasKey": bool(os.environ.get("AGENTRING_API_KEY"))}}))
+    time.sleep(600)
+elif args[:2] == ["connect", "hermes"]:
+    with open(str(log) + ".calls", "a") as f:
+        f.write(json.dumps(args) + "\\n")
+    if "--dry-run" in args:
+        print(json.dumps({{"files": ["config.yaml", "skills/agentring"], "note": "AGENTRING_API_KEY={LEAK}"}}))
+    else:
+        home = pathlib.Path(os.environ["HERMES_HOME"])
+        saved = list(pathlib.Path(os.environ["AGENTRING_HOME"]).parent.glob("profile-backups/*"))
+        pathlib.Path(str(log) + ".order").write_text(str(len(saved)))
+        (home / "config.yaml").write_text("cambiado")
+""")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    return str(script)
+
+
+def wait_for(condition, seconds=5.0):
+    end = time.time() + seconds
+    while time.time() < end:
+        if condition():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def connected(tmp_path, relay):
+    secrets = MemorySecrets()
+    settings, app = app_with(tmp_path, secrets)
+    with TestClient(app, base_url=f"http://{settings.authority}") as client:
+        assert client.put("/connectors/agentring", json={"url": relay, "key": KEY}, headers=HEADERS).status_code == 200
+    return settings, secrets
+
+
+def test_proceso_arranca_y_se_para_sin_dejar_huerfanos(tmp_path, relay):
+    settings, secrets = connected(tmp_path, relay)
+    log = tmp_path / "child.json"
+    binary = fake_agentring(tmp_path, log)
+    sup = Supervisor(settings.data_dir, secrets, binary=lambda: binary, grace=2, poll=0.05)
+    own = threading.Event()
+    worker = threading.Thread(target=sup.run, args=(own,), daemon=True)
+    worker.start()
+    try:
+        assert wait_for(lambda: sup.status()["running"] and log.exists())
+        seen = json.loads(log.read_text())
+        assert seen["args"] == ["mcp"] and seen["relay"] == relay and seen["hasKey"] is True
+        assert seen["home"] == str(settings.data_dir / "agentring")
+        pid = sup.status()["pid"]
+        assert (settings.data_dir / "agentring" / "agentring.pid").read_text() == str(pid)
+    finally:
+        own.set()
+        worker.join(10)
+    assert sup.status()["running"] is False
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+    assert not (settings.data_dir / "agentring" / "agentring.pid").exists()
+
+
+def test_proceso_no_arranca_con_el_modulo_apagado_y_se_para_al_apagarlo(tmp_path, relay, monkeypatch):
+    settings, secrets = connected(tmp_path, relay)
+    log = tmp_path / "child.json"
+    binary = fake_agentring(tmp_path, log)
+    monkeypatch.setattr(modules, "CHECK_EVERY", 0.05)
+    sup = Supervisor(settings.data_dir, secrets, binary=lambda: binary, grace=2, poll=0.05)
+    stop = threading.Event()
+    database = connect(settings.data_dir / DB_NAME)
+    threading.Thread(target=modules.gated, args=("llamadas", lambda: connect(settings.data_dir / DB_NAME), sup.run, stop),
+                     daemon=True).start()
+    try:
+        time.sleep(0.4)
+        assert not log.exists() and sup.status()["running"] is False, "apagado por defecto: no hay proceso"
+        modules.save(database, {"llamadas": True})
+        assert wait_for(lambda: sup.status()["running"])
+        modules.save(database, {"llamadas": False})
+        assert wait_for(lambda: not sup.status()["running"], 10)
+    finally:
+        stop.set()
+        sup.shutdown()
+
+
+def test_sin_agentring_avisa_con_la_orden_de_instalar(tmp_path):
+    answer = Supervisor(tmp_path, MemorySecrets(), binary=lambda: None).status()
+    assert answer["installed"] is False and agentring_transport.INSTALL in answer["message"]
+
+
+def test_resto_de_otra_sesion_se_limpia(tmp_path):
+    (tmp_path / "bin").mkdir()
+    fake = tmp_path / "bin" / "agentring"
+    fake.write_text("#!/bin/sh\nexec sleep 600\n")
+    fake.chmod(0o755)
+    child = subprocess.Popen([str(fake)])
+    sup = Supervisor(tmp_path, MemorySecrets(), grace=2)
+    sup.pid_file.parent.mkdir(parents=True)
+    sup.pid_file.write_text(str(child.pid))
+    sup.clean_leftover()
+    assert child.wait(5) is not None
+    assert not sup.pid_file.exists()
+
+
+@pytest.fixture()
+def hermes(tmp_path, monkeypatch):
+    home = tmp_path / "hermes"
+    (home / "skills" / "agentring").mkdir(parents=True)
+    (home / "skills" / "agentring" / "SKILL.md").write_text("vieja")
+    (home / "hermes-agent").mkdir()
+    (home / "config.yaml").write_text("original")
+    (home / ".env").write_text("A=1")
+    monkeypatch.setenv("AGORA_HERMES_HOME", str(home))
+    return home
+
+
+def test_conectar_con_hermes_no_escribe_sin_confirmar(tmp_path, hermes):
+    binary = fake_agentring(tmp_path, tmp_path / "child.json")
+    target = Connection("http://127.0.0.1:1", KEY)
+    shown = agentring_hermes.preview(binary, target, tmp_path / "data")
+    calls = [json.loads(line) for line in (tmp_path / "child.json.calls").read_text().splitlines()]
+    assert all("--dry-run" in c and "--no-consult" in c for c in calls)
+    assert LEAK not in json.dumps(shown), "ni lo que cuenta agentring enseña claves"
+    with pytest.raises(agentring_hermes.HermesConnectError):
+        agentring_hermes.connect(binary, target, tmp_path / "data", False, shown["digest"])
+    assert (hermes / "config.yaml").read_text() == "original"
+    assert not (tmp_path / "data" / "profile-backups").exists()
+
+
+def test_conectar_con_hermes_hace_copia_antes_y_siempre_sin_consulta(tmp_path, hermes):
+    binary = fake_agentring(tmp_path, tmp_path / "child.json")
+    target = Connection("http://127.0.0.1:1", KEY)
+    data = tmp_path / "data"
+    shown = agentring_hermes.preview(binary, target, data)
+    done = agentring_hermes.connect(binary, target, data, True, shown["digest"])
+    assert done["done"] is True and done["backup"]
+    saved = data / "profile-backups" / done["backup"]
+    assert (saved / "config.yaml").read_text() == "original" and (saved / ".env").read_text() == "A=1"
+    assert (saved / "skills" / "agentring" / "SKILL.md").read_text() == "vieja"
+    assert not (saved / "hermes-agent").exists()
+    assert (hermes / "config.yaml").read_text() == "cambiado"
+    assert (tmp_path / "child.json.order").read_text() == "1", "la copia existía antes del cambio"
+    calls = [json.loads(line) for line in (tmp_path / "child.json.calls").read_text().splitlines()]
+    assert all("--no-consult" in c for c in calls) and any("--dry-run" not in c for c in calls)
+
+
+def test_conectar_con_hermes_rechaza_lo_que_ya_no_es_lo_visto(tmp_path, hermes):
+    binary = fake_agentring(tmp_path, tmp_path / "child.json")
+    with pytest.raises(agentring_hermes.HermesConnectError) as raised:
+        agentring_hermes.connect(binary, Connection("http://127.0.0.1:1", KEY), tmp_path / "data", True, "otra-huella")
+    assert raised.value.status == 409
+    assert (hermes / "config.yaml").read_text() == "original"
+
+
+def test_todas_las_rutas_exigen_la_cookie_de_acceso(tmp_path):
+    settings, app = app_with(tmp_path, MemorySecrets())
+    with TestClient(app, base_url=f"http://{settings.authority}") as client:
+        for method, path in (("get", "/agentring/status"), ("post", "/agentring/hermes/preview"), ("post", "/agentring/hermes/connect")):
+            assert getattr(client, method)(path).status_code in (401, 403), path
+        assert client.get("/agentring/status", headers=HEADERS).status_code == 200

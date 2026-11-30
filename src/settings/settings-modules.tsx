@@ -7,7 +7,7 @@ import { moduleLabels, moduleOn, moduleOwners, modulesRead, setModule, useModule
 import type { Section } from '../shell/shell-state';
 import { ActionButton } from '../ui/action-button';
 
-const order: ModuleName[] = ['correo', 'agenda', 'fiscal', 'trabajos', 'presupuestos', 'reuniones', 'voz', 'musica', 'oficina', 'orca', 'whatsapp', 'jev', 'central', 'fabrica'];
+const order: ModuleName[] = ['correo', 'agenda', 'fiscal', 'trabajos', 'presupuestos', 'reuniones', 'voz', 'musica', 'oficina', 'orca', 'whatsapp', 'jev', 'central', 'fabrica', 'llamadas'];
 // What turning off each internal module does; the modules of a connector say it on their card in Conectores (and
 // here only when an older core does not say which connector holds them).
 const meaning: Partial<Record<ModuleName, string>> = {

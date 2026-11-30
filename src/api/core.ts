@@ -57,6 +57,13 @@ export const getCostguardUsage = (hours: number) => core<{ hours: number; agents
 export type BrainMcpSetup = { name: string; command: string | null; args: string[]; env: Record<string, string> };
 export const getBrainMcpSetup = () => core<BrainMcpSetup>('/brain-mcp');
 
+/** Llamadas (agentring): the child process `agentring mcp` and «Conectar con Hermes» (what it would change, then the confirmed change). */
+export type AgentringStatus = { installed: boolean; running: boolean; pid: number | null; message: string | null; install: string };
+export type HermesPreview = { changes: unknown; digest: string; hermesHome: string; willBackUp: string[] };
+export const getAgentringStatus = () => core<AgentringStatus>('/agentring/status');
+export const previewHermesConnect = () => core<HermesPreview>('/agentring/hermes/preview', {}, 'POST');
+export const confirmHermesConnect = (digest: string) => core<{ done: boolean; backup: string | null }>('/agentring/hermes/connect', { confirm: true, digest }, 'POST');
+
 export type Persona = { id: string; name: string; origin: string; conveys: string; language: string; voice: string };
 export type ToneKey = 'register' | 'humor' | 'length' | 'address' | 'language';
 export type AssistantSettings = { persona: string; model: string; engine: string | null; tone: Record<ToneKey, string>; compatible: { baseUrl: string | null; model: string | null }; research: ResearchLimits };
@@ -606,7 +613,7 @@ export type InstallJob = { id: string; name: string; state: 'running' | 'done' |
 export const getInstallJob = () => core<{ job: InstallJob | null }>('/doctor/install');
 export const installPiece = (id: string) => core<{ job: InstallJob }>('/doctor/install', { id });
 /** Modules (1.6): which are on; one off disappears, stops its background work and Watson loses its tools. */
-export type ModuleName = 'correo' | 'agenda' | 'fiscal' | 'trabajos' | 'reuniones' | 'voz' | 'musica' | 'oficina' | 'orca' | 'whatsapp' | 'jev' | 'presupuestos' | 'central' | 'fabrica' | 'crmdev';
+export type ModuleName = 'correo' | 'agenda' | 'fiscal' | 'trabajos' | 'reuniones' | 'voz' | 'musica' | 'oficina' | 'orca' | 'whatsapp' | 'jev' | 'presupuestos' | 'central' | 'fabrica' | 'crmdev' | 'llamadas';
 /** `owners`: the connector whose card in Conectores holds the module's switch, and `windows`: that connector's window
  * label (`Connector.window`), for the modules whose connector has one (both absent in an older core). */
 export type ModulesState = { modules: Record<ModuleName, boolean>; labels: Record<ModuleName, string>; owners?: Partial<Record<ModuleName, string>>;

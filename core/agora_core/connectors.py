@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from . import addons, central, central_api, crmdev_api, modules, web_api
+from . import addons, agentring_transport, central, central_api, crmdev_api, modules, web_api
 
 STATUSES = ("not_configured", "legacy", "saved", "responding", "failing", "detected", "recording", "not_found", "unreadable", "guide")
 NEW_ORIGIN = "Para otra dirección (otro servidor, puerto o esquema), escribe otra vez la clave: la guardada no viaja a un servidor nuevo."
@@ -237,6 +237,8 @@ REGISTRY: dict[str, Connector] = {c.id: c for c in (
     Connector("crmdev", "CRMDev", "CRM de proyectos, tareas, tickets y clientes de tu organización.",
               "web_api", ("crmdev",), ("crmdev",), "crmdev", crmdev_api.SCOPES,
               WebApiAdapter(crmdev_api.SPEC, crmdev_api.probe, reset=crmdev_api.clear_cache, other_keys=_crmdev_other_keys)),
+    Connector("agentring", "Llamadas (agentring)", "Avisos y llamadas de voz a tu móvil mediante un relé de agentring.",
+              "web_api", ("llamadas",), (), None, (), WebApiAdapter(agentring_transport.SPEC, agentring_transport.probe)),
     Connector("fabrica", "Mi fábrica", "Fábrica de contenido: investiga, produce, espera aprobación, publica y mide.",
               "local_port", ("fabrica",), ("fabrica",), "fabrica", (), LocalAdapter("fabrica")),
     Connector("costguard", "CostGuard", "Mide el gasto de tokens de los agentes (Claude Code, Codex, OpenCode, pi), en solo lectura.",

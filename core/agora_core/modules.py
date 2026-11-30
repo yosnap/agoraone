@@ -14,8 +14,10 @@ MODULES = {
     "correo": "Correo y Bandeja", "agenda": "Agenda y avisos", "fiscal": "Fiscal", "trabajos": "Trabajos",
     "reuniones": "Reuniones", "voz": "Voz y dictado", "musica": "Música", "oficina": "Oficina 3D", "orca": "Orca",
     "whatsapp": "WhatsApp", "jev": "Jev (decisiones)", "presupuestos": "Presupuestos", "central": "Central",
-    "fabrica": "Mi fábrica", "crmdev": "CRMDev",
+    "fabrica": "Mi fábrica", "crmdev": "CRMDev", "llamadas": "Llamadas",
 }
+# Modules that start off and do not follow any connection: the user turns them on (avisos y llamadas al móvil).
+DEFAULT_OFF = frozenset({"llamadas"})
 # Modules that no longer exist: dropped from the saved row the next time anything is saved. Any other unknown name is
 # kept, so a newer module's setting survives a run of an older core (or a revert).
 RETIRED = frozenset({"conectores"})
@@ -30,14 +32,14 @@ FOLLOW_CRMDEV = "crmdev"
 # Watson's tools that belong to a module.
 TOOLS = {"correo": {"proponer_regla", "proponer_limpieza"}, "whatsapp": {"proponer_respuesta_whatsapp"}, "agenda": {"consultar_agenda", "proponer_evento"}, "trabajos": {"consultar_trabajos"}, "presupuestos": {"proponer_presupuesto"},
          "reuniones": {"consultar_reuniones", "leer_reunion", "proponer_issue"}, "orca": {"proponer_encargo_orca"},
-         "crmdev": {"consultar_crmdev", "proponer_cambio_crmdev"}}
+         "crmdev": {"consultar_crmdev", "proponer_cambio_crmdev"}, "llamadas": set()}
 CHECK_EVERY = 20.0
 
 
 def state(connection: sqlite3.Connection) -> dict[str, bool]:
     row = connection.execute("SELECT value FROM setting WHERE key = ?", (SETTING,)).fetchone()
     saved = json.loads(row["value"]) if row else {}
-    default = {name: True for name in MODULES}
+    default = {name: name not in DEFAULT_OFF for name in MODULES}
     if any(name not in saved for name in FOLLOW_CENTRAL):
         has_central = _central_source(connection)
         default.update({name: has_central for name in FOLLOW_CENTRAL})
@@ -45,7 +47,8 @@ def state(connection: sqlite3.Connection) -> dict[str, bool]:
         default[FOLLOW_FABRICA] = bool(addons.config(connection, "fabrica").get("path"))
     if FOLLOW_CRMDEV not in saved:
         default[FOLLOW_CRMDEV] = crmdev_api.saved_url(connection) is not None
-    return {name: saved.get(name, default[name]) is not False for name in MODULES}
+    return {name: saved.get(name, default[name]) is not False if name not in DEFAULT_OFF else saved.get(name, False) is True
+            for name in MODULES}
 
 
 def _central_source(connection: sqlite3.Connection) -> bool:

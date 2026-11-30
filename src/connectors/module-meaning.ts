@@ -6,6 +6,7 @@ export const moduleMeaning: Partial<Record<ModuleName, string>> = {
   central: 'deja de leer Central y no usa sus clientes; la conexión se conserva',
   presupuestos: 'Watson no propone presupuestos ni se crean en Central',
   fabrica: 'oculta Mi fábrica y cierra su ventana; la fábrica sigue funcionando por su cuenta',
+  llamadas: 'para el proceso de agentring y no se escribe ni se llama al móvil; la conexión se conserva',
   crmdev: 'oculta la sección CRMDev y deja de leerlo; la conexión se conserva',
 };
 
