@@ -18,6 +18,7 @@ import { CleanupProposals, useCleanupProposals } from './cleanup-proposals';
 import { ReorgProposals, useReorgProposals } from './reorg-proposals';
 import { speak, stopSpeaking, useSpeaking, useVoiceNotice } from './speech';
 import { ConversationList } from './conversation-list';
+import { ConversationSearch } from './conversation-search';
 import { ApiError } from '../api/client';
 
 // The conversation last open (its number only, in this browser), opened again when coming back to the chat.
@@ -61,6 +62,10 @@ export function AssistantView({ question = null, onQuestionTaken, onRead, onShow
   const selected = useRef<number | null>(null);
   const openRequest = useRef(0);
   const listRequest = useRef(0);
+  const [search, setSearch] = useState('');
+  const [applied, setApplied] = useState('');
+  const searchNow = useRef('');
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const newConversation = useRef<HTMLButtonElement>(null);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [loading, setLoading] = useState(false);
@@ -88,9 +93,10 @@ export function AssistantView({ question = null, onQuestionTaken, onRead, onShow
   const finishedAt = useRef(new Map<number, number>());
   const refreshList = useCallback(async () => {
     const request = ++listRequest.current;
+    const wanted = searchNow.current;
     try {
-      const data = await listAssistantConversations();
-      if (request === listRequest.current) { setConversations(data.conversations); setListError(''); }
+      const data = await listAssistantConversations(wanted);
+      if (request === listRequest.current) { setConversations(data.conversations); setApplied(wanted); setListError(''); }
     } catch (failure) {
       if (request === listRequest.current) setListError(failure instanceof Error ? failure.message : 'No se pudieron leer las conversaciones.');
     }
@@ -100,6 +106,18 @@ export function AssistantView({ question = null, onQuestionTaken, onRead, onShow
     Promise.all([getPersonas(), getAssistantSettings()]).then(([list, settings]) => setPersona(list.personas.find(item => item.id === settings.persona) ?? null)).catch(() => undefined);
     getEngines().then(setEngine).catch(() => setEngine({ active: null, model: '' }));
   }, [refreshList]);
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    searchNow.current = value.trim();
+    clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => void refreshList(), 250);
+  };
+  const clearSearch = () => {
+    clearTimeout(searchTimer.current);
+    setSearch('');
+    searchNow.current = '';
+    void refreshList();
+  };
   const select = (id: number | null) => {
     selected.current = id;
     setCurrent(id);
@@ -275,8 +293,9 @@ export function AssistantView({ question = null, onQuestionTaken, onRead, onShow
   return <section ref={startWith} className={`assistant${embedded ? ' embedded' : ''}`} aria-labelledby="assistant-title">
     {listOpen && <aside className="assistant-list" aria-label="Conversaciones">
       <button ref={newConversation} className="button primary" onClick={fresh}>Conversación nueva</button>
+      <ConversationSearch value={search} onChange={changeSearch} onClear={clearSearch}/>
       {listError && <LoadError message={listError} onRetry={refreshList}/>}
-      {conversations ? <ConversationList items={conversations} current={current} discreet={discreet} answering={answeringIn()}
+      {conversations ? <ConversationList items={conversations} query={applied} current={current} discreet={discreet} answering={answeringIn()}
         onOpen={id => void open(id)} onDelete={removeConversation} onDeletedFocus={() => newConversation.current?.focus()}/>
         : !listError && <Loading label="Cargando conversaciones" lines={4}/>}
     </aside>}

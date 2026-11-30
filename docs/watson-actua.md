@@ -29,6 +29,10 @@ Si Watson está respondiendo o investigando en esa conversación, espera a que t
 
 Se eliminan del historial local los mensajes y las referencias de la conversación. El Asistente retira sus tarjetas e invalida las confirmaciones pendientes que gestiona el núcleo para ese chat. Las notas del vault, los eventos, los correos, los encargos ya enviados, los datos de Hermes y las credenciales se conservan. Antes de borrar, el núcleo guarda una copia de la conversación y sus mensajes en los datos de AgoraOne, en la misma operación que el borrado: si la copia no se puede hacer, no se borra nada. El número de una conversación borrada no se da a otra, así que un menú antiguo nunca borra una conversación nueva. Las copias cifradas generales mantienen su retención habitual y el registro de acciones se conserva.
 
+### Buscar en las conversaciones
+
+Encima de la lista hay una caja «Buscar en las conversaciones». Tras unos 250 ms sin teclear, busca en el título y en todos los mensajes de todas tus conversaciones (no solo las 100 últimas), sin distinguir mayúsculas ni tildes («facturacion» encuentra «Facturación»). Muestra hasta 100 coincidencias, las más recientes primero, con un fragmento de unos 80 caracteres alrededor de la primera coincidencia en un mensaje. Escape o «Borrar» limpian la búsqueda. En modo discreto la lista solo enseña la fecha y nunca el fragmento. La búsqueda es local (`GET /assistant/conversations?q=`, máximo 200 caracteres) y no llama a ningún modelo.
+
 ## Presupuestos
 
 El módulo Presupuestos (entrada «Presupuestos», justo antes de «Central») lee los presupuestos de Central por su

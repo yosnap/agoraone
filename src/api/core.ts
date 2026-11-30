@@ -83,8 +83,10 @@ export const putKey = (kind: 'anthropic' | 'compatible', key: string | null) => 
 
 export type Source = { n: number; title: string; folder: string; source: string; ref: string };
 export type AssistantMessage = { role: 'user' | 'assistant'; content: string; sources: Source[]; engine: string | null; model: string | null; failed: boolean; created_at: string };
-export type ConversationSummary = { id: number; title: string; persona: string; created_at: string; updated_at: string };
-export const listAssistantConversations = () => core<{ conversations: ConversationSummary[] }>('/assistant/conversations');
+export type ConversationSummary = { id: number; title: string; persona: string; created_at: string; updated_at: string; snippet?: string | null };
+/** With a query, searches titles and messages of every conversation (accents and case ignored); without one, the latest 100. */
+export const listAssistantConversations = (query?: string) =>
+  core<{ conversations: ConversationSummary[] }>(`/assistant/conversations${query?.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`);
 export const createAssistantConversation = () => core<{ id: number; persona: string }>('/assistant/conversations', {});
 export const getAssistantConversation = (id: number) =>
   core<ConversationSummary & { messages: AssistantMessage[] }>(`/assistant/conversations/${id}`);

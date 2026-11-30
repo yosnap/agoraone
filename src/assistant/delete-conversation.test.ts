@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { deleteAssistantConversation } from '../api/core';
+import { deleteAssistantConversation, listAssistantConversations } from '../api/core';
 import { ApiError } from '../api/client';
 
 test('el borrado del Asistente envía la confirmación y la revisión de la conversación elegida', async t => {
@@ -20,4 +20,18 @@ test('el cliente distingue una conversación que cambió después de abrir la li
 
   await assert.rejects(deleteAssistantConversation(17, '2026-11-25T09:00:00Z'),
     (error: unknown) => error instanceof ApiError && error.status === 409 && error.data?.code === 'stale_conversation');
+});
+
+test('la búsqueda de conversaciones codifica la consulta y sin ella pide la lista normal', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ conversations: [] }));
+
+  await listAssistantConversations();
+  await listAssistantConversations('   ');
+  await listAssistantConversations(' facturación & 100% ');
+  const paths = fetch.mock.calls.map(call => call.arguments[0]);
+  assert.deepEqual(paths, [
+    '/api/core/assistant/conversations',
+    '/api/core/assistant/conversations',
+    `/api/core/assistant/conversations?q=${encodeURIComponent('facturación & 100%')}`,
+  ]);
 });

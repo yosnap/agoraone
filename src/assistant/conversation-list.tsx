@@ -7,8 +7,8 @@ import { ActionButton } from '../ui/action-button';
 const dateTime = (stamp: string) => new Date(stamp).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
 type Menu = { item: ConversationSummary; trigger: HTMLButtonElement; x: number; y: number };
 
-export function ConversationList({ items, current, discreet, answering, onOpen, onDelete, onDeletedFocus }: {
-  items: ConversationSummary[]; current: number | null; discreet: boolean; answering: number | null;
+export function ConversationList({ items, query, current, discreet, answering, onOpen, onDelete, onDeletedFocus }: {
+  items: ConversationSummary[]; query: string; current: number | null; discreet: boolean; answering: number | null;
   onOpen: (id: number) => void; onDelete: (item: ConversationSummary) => Promise<void>; onDeletedFocus: () => void;
 }) {
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -77,7 +77,7 @@ export function ConversationList({ items, current, discreet, answering, onOpen, 
 
   const occupied = confirming !== null && confirming.item.id === answering;
   return <>
-    {!items.length ? <p className="muted">Aún no hay conversaciones.</p> : <ul>{items.map(item => {
+    {!items.length ? <p className="muted">{query ? `Ninguna conversación contiene «${query}».` : 'Aún no hay conversaciones.'}</p> : <ul>{items.map(item => {
       const expanded = menu?.item.id === item.id;
       const label = discreet ? dateTime(item.updated_at) : item.title;
       return <li className="assistant-conversation" key={`${item.id}/${item.created_at}`} onContextMenu={event => {
@@ -91,7 +91,8 @@ export function ConversationList({ items, current, discreet, answering, onOpen, 
         if (trigger) showMenu(item, trigger);
       }}>
         <button type="button" className="assistant-conversation-open" aria-current={item.id === current ? 'true' : undefined} onClick={() => onOpen(item.id)}>
-          <strong>{item.title}</strong><small>{dateTime(item.updated_at)}</small>
+          <strong>{discreet ? 'Conversación' : item.title}</strong><small>{dateTime(item.updated_at)}</small>
+          {!discreet && item.snippet && <small className="assistant-conversation-snippet">{item.snippet}</small>}
         </button>
         <button type="button" className="assistant-conversation-more" aria-label={`Acciones de la conversación ${label}`}
           aria-haspopup="menu" aria-expanded={expanded} onClick={event => expanded ? setMenu(null) : showMenu(item, event.currentTarget)}>⋯</button>
