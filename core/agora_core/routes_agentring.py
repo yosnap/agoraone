@@ -7,13 +7,14 @@ from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from . import agentring_hermes, web_api
+from . import agentring_hermes, modules, web_api
 from .agentring_process import Supervisor
 from .agentring_transport import SPEC
 from .db import DB_NAME, connect
 from .settings import Settings
 
 MAX_BODY = 1024
+OFF = "El módulo Llamadas está apagado: enciéndelo en Ajustes para conectar con Hermes."
 
 
 def agentring_router(settings: Settings, secrets, supervisor: Supervisor) -> APIRouter:
@@ -26,7 +27,19 @@ def agentring_router(settings: Settings, secrets, supervisor: Supervisor) -> API
         finally:
             database.close()
 
+    def module_on() -> bool:
+        database = connect(settings.data_dir / DB_NAME)
+        try:
+            return bool(modules.state(database)["llamadas"])
+        finally:
+            database.close()
+
     async def body_of(request: Request) -> dict:
+        try:
+            if int(request.headers.get("content-length", "0")) > MAX_BODY:
+                return {}
+        except ValueError:
+            return {}
         raw = (await request.body())[: MAX_BODY + 1]
         if len(raw) > MAX_BODY:
             return {}
@@ -41,10 +54,15 @@ def agentring_router(settings: Settings, secrets, supervisor: Supervisor) -> API
 
     @router.get("/status")
     async def status():
-        return await run_in_threadpool(supervisor.status)
+        def answer():
+            return {**supervisor.status(), "module_on": module_on()}
+
+        return await run_in_threadpool(answer)
 
     @router.post("/hermes/preview")
     async def hermes_preview():
+        if not await run_in_threadpool(module_on):
+            return JSONResponse({"error": OFF}, status_code=409)
         try:
             return await run_in_threadpool(lambda: agentring_hermes.preview(supervisor.binary(), target(), settings.data_dir))
         except agentring_hermes.HermesConnectError as error:
@@ -52,6 +70,8 @@ def agentring_router(settings: Settings, secrets, supervisor: Supervisor) -> API
 
     @router.post("/hermes/connect")
     async def hermes_connect(request: Request):
+        if not await run_in_threadpool(module_on):
+            return JSONResponse({"error": OFF}, status_code=409)
         body = await body_of(request)
         try:
             return await run_in_threadpool(lambda: agentring_hermes.connect(

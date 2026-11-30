@@ -8,6 +8,7 @@ conector o cerrar AgoraOne. El PID queda anotado: si una sesión anterior murió
 lo limpia, sin dejar huérfanos. Si `agentring` no está instalado solo se avisa, con la orden; no se instala nada."""
 
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -24,6 +25,9 @@ BINARY = "agentring"
 GRACE_SECONDS = 5.0
 POLL_SECONDS = 2.0
 RETRY_SECONDS = 30.0
+MAX_LOG_BYTES = 1_000_000
+IS_WINDOWS = os.name == "nt"
+_ENV_KEEP = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT", "USERPROFILE", "APPDATA")
 MISSING = f"agentring no está instalado en este equipo (necesita Python 3.11 o superior). Instálalo tú con: {INSTALL}"
 
 
@@ -36,10 +40,15 @@ def find_binary() -> str | None:
 
 
 def child_env(target: Connection, data_dir: Path) -> dict[str, str]:
-    """El entorno del hijo: el del núcleo más lo suyo. La clave solo viaja aquí."""
+    """El entorno del hijo: solo lo imprescindible del núcleo más lo suyo; las demás claves del núcleo no pasan.
+    La clave de agentring solo viaja aquí."""
     home = agentring_home(data_dir)
     home.mkdir(parents=True, exist_ok=True)
-    return {**os.environ, "AGENTRING_RELAY_URL": target.url, "AGENTRING_API_KEY": target.key, "AGENTRING_HOME": str(home)}
+    env = {name: os.environ[name] for name in _ENV_KEEP if name in os.environ}
+    env["AGENTRING_RELAY_URL"] = target.url
+    env["AGENTRING_API_KEY"] = target.key
+    env["AGENTRING_HOME"] = str(home)
+    return env
 
 
 def _alive(pid: int) -> bool:
@@ -52,24 +61,62 @@ def _alive(pid: int) -> bool:
     return True
 
 
-def _is_agentring(pid: int) -> bool:
-    """Que el PID anotado siga siendo de agentring y no de otro proceso que heredó el número."""
+def _ps(pid: int, field: str) -> str:
     try:
-        out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=5, check=False)
+        out = subprocess.run(["ps", "-p", str(pid), "-o", f"{field}="], capture_output=True, text=True, timeout=5, check=False)
     except (OSError, subprocess.SubprocessError):
+        return ""
+    return " ".join(out.stdout.split())
+
+
+def _is_agentring_command(command: str) -> bool:
+    """argv exacto de agentring: `<binario> mcp`, con o sin el intérprete delante (los scripts de pipx lo llevan)."""
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
         return False
-    return BINARY in out.stdout
+    return 2 <= len(tokens) <= 3 and tokens[-1] == "mcp" and os.path.basename(tokens[-2]) == BINARY
+
+
+def process_identity(pid: int) -> str:
+    """Hora de inicio y comando del proceso, para reconocerlo después aunque el número de PID se recicle."""
+    if IS_WINDOWS:
+        return ""
+    return f"{_ps(pid, 'lstart')}\n{_ps(pid, 'command')}"
+
+
+def _signal_group(pid: int, sig: int) -> None:
+    """Señal a todo el grupo del hijo (es líder de su sesión); si no lo es, solo a él."""
+    try:
+        if not IS_WINDOWS and os.getpgid(pid) == pid:
+            os.killpg(pid, sig)
+        else:
+            os.kill(pid, sig)
+    except OSError:
+        pass
+
+
+def _kill_signal() -> int:
+    return getattr(signal, "SIGKILL", signal.SIGTERM)
 
 
 def stop_process(process: subprocess.Popen, grace: float = GRACE_SECONDS) -> None:
-    """SIGTERM, y SIGKILL si no acaba a tiempo; siempre lo recoge para no dejar zombis."""
+    """SIGTERM al grupo y SIGKILL si no acaba a tiempo; siempre lo recoge para no dejar zombis."""
     if process.poll() is None:
-        process.terminate()
+        if IS_WINDOWS:
+            process.terminate()
+        else:
+            _signal_group(process.pid, signal.SIGTERM)
         try:
             process.wait(timeout=grace)
         except subprocess.TimeoutExpired:
-            process.kill()
+            if IS_WINDOWS:
+                process.kill()
+            else:
+                _signal_group(process.pid, _kill_signal())
             process.wait()
+    elif not IS_WINDOWS:
+        _signal_group(process.pid, _kill_signal())  # restos del grupo si el principal ya había salido
     if process.stdin:
         try:
             process.stdin.close()
@@ -84,28 +131,31 @@ class Supervisor:
         self._lock = threading.Lock()
         self._process: subprocess.Popen | None = None
         self._note: str | None = None
+        self._closed = False
 
     @property
     def pid_file(self) -> Path:
         return agentring_home(self.data_dir) / "agentring.pid"
 
     def clean_leftover(self) -> None:
-        """Para al hijo de una sesión anterior que siguiera vivo y borra su PID anotado."""
+        """Para al hijo de una sesión anterior que siguiera vivo y borra su PID anotado. Solo si el PID, su hora de
+        inicio y su comando coinciden con lo anotado y es `agentring mcp`; en Windows no se puede verificar y no se mata."""
         try:
-            pid = int(self.pid_file.read_text().strip())
-        except (OSError, ValueError):
-            pid = 0
-        if pid > 1 and pid != os.getpid() and _alive(pid) and _is_agentring(pid):
-            try:
-                os.kill(pid, signal.SIGTERM)
+            lines = self.pid_file.read_text().splitlines()
+            pid = int(lines[0].strip())
+            noted = "\n".join(lines[1:3])
+        except (OSError, ValueError, IndexError):
+            pid, noted = 0, ""
+        if not IS_WINDOWS and pid > 1 and pid != os.getpid() and _alive(pid) and noted:
+            current = process_identity(pid)
+            if current == noted and _is_agentring_command(noted.split("\n", 1)[-1]):
+                _signal_group(pid, signal.SIGTERM)
                 for _ in range(int(self.grace * 10)):
                     if not _alive(pid):
                         break
                     threading.Event().wait(0.1)
                 else:
-                    os.kill(pid, signal.SIGKILL)
-            except OSError:
-                pass
+                    _signal_group(pid, _kill_signal())
         self.pid_file.unlink(missing_ok=True)
 
     def status(self) -> dict:
@@ -123,15 +173,33 @@ class Supervisor:
         finally:
             database.close()
 
+    def _open_log(self):
+        path = agentring_home(self.data_dir) / "agentring.log"
+        try:
+            if path.stat().st_size > MAX_LOG_BYTES:
+                path.write_bytes(path.read_bytes()[-MAX_LOG_BYTES // 2:])
+        except OSError:
+            pass
+        return os.fdopen(os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "ab")
+
     def _start(self, binary: str, target: Connection) -> subprocess.Popen:
         self.pid_file.parent.mkdir(parents=True, exist_ok=True)
-        log = open(agentring_home(self.data_dir) / "agentring.log", "ab")  # noqa: SIM115 - lo cierra el hijo al heredarlo
-        try:
-            process = subprocess.Popen([binary, "mcp"], env=child_env(target, self.data_dir), stdin=subprocess.PIPE,
-                                       stdout=subprocess.DEVNULL, stderr=log, start_new_session=True, shell=False)
-        finally:
-            log.close()
-        self.pid_file.write_text(str(process.pid))
+        with self._lock:
+            if self._closed:
+                raise OSError("AgoraOne se está cerrando")
+            log = self._open_log()
+            options = {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)} if IS_WINDOWS else {"start_new_session": True}
+            try:
+                process = subprocess.Popen([binary, "mcp"], env=child_env(target, self.data_dir), stdin=subprocess.PIPE,
+                                           stdout=subprocess.DEVNULL, stderr=log, shell=False, **options)
+            finally:
+                log.close()
+            try:
+                self.pid_file.write_text(f"{process.pid}\n{process_identity(process.pid)}")
+                os.chmod(self.pid_file, 0o600)
+            except OSError:
+                stop_process(process, self.grace)
+                raise
         return process
 
     def _end(self) -> None:
@@ -142,7 +210,9 @@ class Supervisor:
         self.pid_file.unlink(missing_ok=True)
 
     def shutdown(self) -> None:
-        """Al cerrar AgoraOne: para al hijo en el acto, sin esperar al siguiente repaso."""
+        """Al cerrar AgoraOne: para al hijo en el acto, sin esperar al siguiente repaso, y ya no arranca más."""
+        with self._lock:
+            self._closed = True
         self._end()
 
     def run(self, own: threading.Event) -> None:

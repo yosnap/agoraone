@@ -12,6 +12,7 @@ import json
 import re
 import shutil
 import subprocess
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,9 +22,11 @@ from .web_api import Connection
 
 TIMEOUT_SECONDS = 60
 MAX_OUTPUT = 20000
+_connecting = threading.Lock()
 BASE = ("connect", "hermes", "--no-consult")
 BACKED_UP = ("config.yaml", ".env", "skills/agentring")
-_KEYS = re.compile(r"\bak_[A-Za-z0-9_-]{8,}|((?:KEY|TOKEN|SECRET|PASSWORD)[A-Z_]*\s*[=:]\s*)\S+", re.IGNORECASE)
+_KEYS = re.compile(r"\bak_[A-Za-z0-9_-]{8,}|((?:KEY|TOKEN|SECRET|PASS)[A-Z_]*[\"']?\s*[=:]\s*)[\"']?[^\s\"',}]+[\"']?", re.IGNORECASE)
+_SECRET_NAME = re.compile(r"key|token|secret|pass", re.IGNORECASE)
 
 
 class HermesConnectError(RuntimeError):
@@ -43,7 +46,8 @@ def _scrub(value):
     if isinstance(value, list):
         return [_scrub(item) for item in value[:200]]
     if isinstance(value, dict):
-        return {str(key)[:100]: _scrub(item) for key, item in list(value.items())[:200]}
+        return {str(key)[:100]: "***" if _SECRET_NAME.search(str(key)) and not isinstance(item, (dict, list)) else _scrub(item)
+                for key, item in list(value.items())[:200]}
     return value
 
 
@@ -107,8 +111,13 @@ def connect(binary: str | None, target: Connection | None, data_dir: Path, confi
     binary, target = _require(binary, target)
     if confirmed is not True:
         raise HermesConnectError(400, "Hace falta confirmar los cambios que se te han enseñado.")
-    if _dry_run(binary, target, data_dir)["digest"] != digest:
-        raise HermesConnectError(409, "Lo que cambiaría ya no es lo que viste: vuelve a revisarlo.")
-    folder = backup(data_dir)
-    _run(binary, BASE, target, data_dir)
-    return {"done": True, "backup": folder.name if folder else None}
+    if not _connecting.acquire(blocking=False):
+        raise HermesConnectError(409, "Ya hay una conexión en curso.")
+    try:
+        if _dry_run(binary, target, data_dir)["digest"] != digest:
+            raise HermesConnectError(409, "Lo que cambiaría ya no es lo que viste: vuelve a revisarlo.")
+        folder = backup(data_dir)
+        _run(binary, BASE, target, data_dir)
+        return {"done": True, "backup": folder.name if folder else None}
+    finally:
+        _connecting.release()

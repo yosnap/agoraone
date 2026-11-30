@@ -46,7 +46,8 @@ export function AgentringPanel({ tested }: ExtraProps) {
     <h4>Conectar con Hermes</h4>
     <p className="muted">Ejecuta <code>agentring connect hermes</code> sin consulta. Antes ves qué cambia; solo si confirmas, AgoraOne guarda una copia de lo que existe
       en <code>profile-backups</code> y después hace el cambio. Nunca toca <code>~/.hermes/hermes-agent</code>.</p>
-    <div className="actions"><ActionButton icon="eye" label="Ver qué cambiaría" busyLabel={busy && 'Revisando…'} disabled={busy} onClick={review}/></div>
+    <div className="actions"><ActionButton icon="eye" label="Ver qué cambiaría" busyLabel={busy && 'Revisando…'} disabled={busy || status?.module_on === false} onClick={review}/></div>
+    {status?.module_on === false && <p className="muted">El módulo Llamadas está apagado: enciéndelo en Ajustes para poder conectar con Hermes.</p>}
     {preview && <div>
       <p>Carpeta de Hermes: <code>{preview.hermesHome}</code>. Se guardará copia de: {preview.willBackUp.length ? preview.willBackUp.join(', ') : 'nada (no existe aún)'}.</p>
       <pre>{JSON.stringify(preview.changes, null, 2)}</pre>

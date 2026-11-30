@@ -58,7 +58,7 @@ export type BrainMcpSetup = { name: string; command: string | null; args: string
 export const getBrainMcpSetup = () => core<BrainMcpSetup>('/brain-mcp');
 
 /** Llamadas (agentring): the child process `agentring mcp` and «Conectar con Hermes» (what it would change, then the confirmed change). */
-export type AgentringStatus = { installed: boolean; running: boolean; pid: number | null; message: string | null; install: string };
+export type AgentringStatus = { installed: boolean; running: boolean; pid: number | null; message: string | null; install: string; module_on: boolean };
 export type HermesPreview = { changes: unknown; digest: string; hermesHome: string; willBackUp: string[] };
 export const getAgentringStatus = () => core<AgentringStatus>('/agentring/status');
 export const previewHermesConnect = () => core<HermesPreview>('/agentring/hermes/preview', {}, 'POST');

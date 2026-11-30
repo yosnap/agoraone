@@ -99,7 +99,8 @@ def url_problem(spec: WebApiSpec, value: object) -> str | None:
 def _private_address(host: str) -> bool:
     """An IP literal of a private network (192.168.x.x, 10.x.x.x, fd00::...), never a name: a name could point anywhere."""
     try:
-        return ipaddress.ip_address(host).is_private
+        ip = ipaddress.ip_address(host)
+        return ip.is_private and not (ip.is_link_local or ip.is_unspecified or ip.is_loopback)
     except ValueError:
         return False
 
