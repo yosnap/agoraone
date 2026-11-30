@@ -8,6 +8,7 @@ scrubbed from any text of the service that ends up in an error; answers are size
 spec's prefix are asked. Errors say what happened in plain words and never include the key, the request headers or
 the raw answer."""
 
+import ipaddress
 import json
 import re
 import sqlite3
@@ -50,6 +51,7 @@ class WebApiSpec:
     scopes: tuple[str, ...] = ()
     rate_limited: str = "busy"
     transport: Callable[[], httpx.BaseTransport | None] = _real_network
+    private_http: bool = False  # also http on a private network (an address of the LAN), never on a public one
 
 
 class WebApiError(RuntimeError):
@@ -78,7 +80,7 @@ def normalize_url(spec: WebApiSpec, value: object) -> str:
         raise WebApiError("config", f"La dirección de {name} no es válida: revisa el nombre del servidor.")
     if parts.scheme not in ("https", "http") or not host or parts.username or parts.password or parts.query or parts.fragment:
         raise WebApiError("config", f"La dirección de {name} no es válida: solo https://servidor (sin usuario, ? ni #).")
-    if parts.scheme == "http" and host not in _LOOPBACK:
+    if parts.scheme == "http" and host not in _LOOPBACK and not (spec.private_http and _private_address(host)):
         raise WebApiError("config", f"Fuera de este equipo, {name} solo se conecta por https: la clave nunca viaja sin cifrar.")
     if not all(c.isascii() and c.isprintable() and not c.isspace() for c in value.strip()):
         raise WebApiError("config", f"La dirección de {name} no es válida.")
@@ -92,6 +94,15 @@ def url_problem(spec: WebApiSpec, value: object) -> str | None:
     except WebApiError as error:
         return str(error)
     return None
+
+
+def _private_address(host: str) -> bool:
+    """An IP literal of a private network (192.168.x.x, 10.x.x.x, fd00::...), never a name: a name could point anywhere."""
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_private and not (ip.is_link_local or ip.is_unspecified or ip.is_loopback)
+    except ValueError:
+        return False
 
 
 def _valid_host(host: str) -> bool:

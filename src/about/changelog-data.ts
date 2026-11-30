@@ -2,6 +2,11 @@ import type { Release } from './changelog-types';
 
 // Published versions, newest first. Add the new version here when it is released (same text as its GitHub release).
 export const releases: Release[] = [
+  {"version": "1.11.0", "date": "2026-12-01", "title": "Módulo Llamadas", "summary": "", "changes": [
+    {"kind": "feature", "title": "Conector de agentring", "detail": "Conectores › agentring guarda la dirección del relé y su clave (solo en el Llavero) y «Probar» enseña si el agente está en línea y cuántos móviles hay."},
+    {"kind": "feature", "title": "Módulo Llamadas", "detail": "Apagado por defecto. Al encenderlo, AgoraOne arranca y vigila agentring en segundo plano y lo para al apagarlo o al cerrar la app."},
+    {"kind": "feature", "title": "Conectar con Hermes", "detail": "Desde la tarjeta del conector ves qué archivos cambiaría agentring en Hermes, lo confirmas y se guarda una copia previa antes de escribir. Nunca se toca la instalación de Hermes."}
+  ]},
   {"version": "1.10.0", "date": "2026-11-30", "title": "Watson y los clientes de CRMDev, conversaciones y Novedades", "summary": "", "changes": [
     {"kind": "feature", "title": "Versión visible bajo el logo", "detail": "La barra lateral enseña la versión que estás usando."},
     {"kind": "improvement", "title": "Pestañas de Ajustes en una sola fila", "detail": "Se desplazan en horizontal en lugar de saltar de línea, y la elegida queda a la vista."},
