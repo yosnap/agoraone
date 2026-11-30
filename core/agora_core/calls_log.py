@@ -1,0 +1,22 @@
+"""Registro de lo enviado al móvil: fecha, regla, tipo y estado, nunca el texto (tabla `calls_log`)."""
+
+import sqlite3
+from datetime import UTC, datetime
+
+from .db import now
+
+
+def record(connection: sqlite3.Connection, rule: str, kind: str, status: str, motive: str | None = None, call_id: str | None = None) -> None:
+    connection.execute("INSERT INTO calls_log (at, rule, kind, status, motive, call_id) VALUES (?, ?, ?, ?, ?, ?)",
+                       (now(), rule[:60], kind, status, (motive or None) and motive[:120], call_id))
+    connection.commit()
+
+
+def sent_today(connection: sqlite3.Connection, day: datetime) -> int:
+    start = day.astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    row = connection.execute("SELECT COUNT(*) AS n FROM calls_log WHERE status = 'sent' AND at >= ?", (start.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),)).fetchone()
+    return row["n"]
+
+
+def recent(connection: sqlite3.Connection, limit: int = 30) -> list[dict]:
+    return [dict(r) for r in connection.execute("SELECT at, rule, kind, status, motive FROM calls_log ORDER BY id DESC LIMIT ?", (limit,))]

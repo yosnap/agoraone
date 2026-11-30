@@ -7,6 +7,7 @@ import { EventProposals, useEventProposals } from './event-proposals';
 import { QuoteProposals, useQuoteProposals } from './quote-proposals';
 import { IssueProposals, useIssueProposals } from './issue-proposals';
 import { CrmdevProposals, useCrmdevProposals } from './crmdev-proposals';
+import { CallProposals, useCallProposals } from './call-proposals';
 import { OrcaProposals, useOrcaProposals } from './orca-proposals';
 import { HermesProposals, useHermesProposals } from './hermes-proposals';
 import { takeWatsonAsk } from './pending-ask';
@@ -81,6 +82,7 @@ export function AssistantView({ question = null, onQuestionTaken, onRead, onShow
   const issues = useIssueProposals();
   const orcas = useOrcaProposals();
   const crmdevs = useCrmdevProposals();
+  const calls = useCallProposals();
   const hermes = useHermesProposals();
   const researches = useResearchProposals();
   const chatReplies = useChatReplyProposals();
@@ -125,7 +127,7 @@ export function AssistantView({ question = null, onQuestionTaken, onRead, onShow
     return ++openRequest.current;
   };
   const clearProposals = () => {
-    proposals.clear(); notes.clear(); events.clear(); quotes.clear(); issues.clear(); orcas.clear(); crmdevs.clear();
+    proposals.clear(); notes.clear(); events.clear(); quotes.clear(); issues.clear(); orcas.clear(); crmdevs.clear(); calls.clear();
     hermes.clear(); researches.clear(); chatReplies.clear(); cleanups.clear(); reorgs.clear();
   };
   const open = useCallback(async (id: number) => {
@@ -189,6 +191,7 @@ export function AssistantView({ question = null, onQuestionTaken, onRead, onShow
       else if (event.tool === 'issue_proposal') issues.add(event.id, event.issue);
       else if (event.tool === 'orca_proposal') orcas.add(event.proposal);
       else if (event.tool === 'crmdev_proposal') crmdevs.add(event.proposal);
+      else if (event.tool === 'call_proposal') calls.add(event.id, event.proposal);
       else if (event.tool === 'crmdev_read') onThinking?.({ stage: 'busca', label: `Consultando ${event.what} de CRMDev`, reading });
       else if (event.tool === 'hermes_proposal') hermes.add(event.proposal);
       else if (event.tool === 'research_proposal') researches.add(event.proposal);
@@ -345,6 +348,7 @@ export function AssistantView({ question = null, onQuestionTaken, onRead, onShow
         <IssueProposals state={issues}/>
         <OrcaProposals state={orcas}/>
         <CrmdevProposals state={crmdevs}/>
+        <CallProposals state={calls}/>
         <ResearchProposals state={researches} busy={answeringIn() !== null} onInvestigate={proposal => send(`Investiga: ${proposal.question}`, current, undefined, proposal)}/>
         <HermesProposals state={hermes} name={name} busy={live !== null} onPassBack={(profile, label, reply) => send(`Esto ha respondido ${label} al encargo. Resúmemelo.`, current, { profile, reply })}/>
         <ChatReplyProposals state={chatReplies} discreet={discreet}/>

@@ -84,6 +84,11 @@ class PendingChanges(Generic[C]):
         self._items[token] = Pending(change, _now(), owner)
         return token
 
+    def owner_of(self, token: str) -> str | None:
+        """Who the change of `token` was previewed for (None if the token is not kept)."""
+        entry = self._items.get(token)
+        return entry.owner if entry else None
+
     def drop(self, token: str) -> None:
         self._items.pop(token, None)
 

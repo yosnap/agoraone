@@ -25,6 +25,8 @@ from .keystore import KeychainStore, KeyStore, recovery_pending
 from .routes_addons import addons_router
 from .routes_connectors import connectors_router
 from .routes_agentring import agentring_router
+from .routes_calls_settings import calls_settings_router
+from . import agentring_transport, calls_rules
 from .agentring_process import Supervisor
 from .routes_assistant import KeychainSecrets, assistant_router, default_engines
 from .entity_worker import ExtractHealth, entity_worker
@@ -114,6 +116,14 @@ def create_app(
     crmdev_health = crmdev_sync.CrmdevHealth()
     secrets = secrets or KeychainSecrets()
     supervisor = Supervisor(settings.data_dir, secrets)
+
+    def calls_transport_now():
+        """The transport of the saved connector, or None while it is not configured (the rules then do nothing)."""
+        connection = connect(settings.data_dir / DB_NAME)
+        try:
+            return agentring_transport.transport_of(connection, secrets, settings.data_dir)
+        finally:
+            connection.close()
     # Jev in shadow after each summary round, in threads of their own (its answers are kept, never applied).
     open_db = lambda: connect(settings.data_dir / DB_NAME)  # noqa: E731
     mail_shadow, chat_shadow = jev_shadow.Shadow(jev_shadow.MAIL, open_db, secrets), jev_shadow.Shadow(jev_shadow.CHAT, open_db, secrets)
@@ -162,6 +172,8 @@ def create_app(
             threading.Thread(target=modules.gated, args=("crmdev", database_now, lambda own: crmdev_sync.crmdev_worker(settings, own, crmdev_health, secrets), stop), daemon=True).start()
             # `agentring mcp` as a child process only while «Llamadas» is on and its connector is configured (user's decision, 30/11/2026).
             threading.Thread(target=modules.gated, args=("llamadas", database_now, supervisor.run, stop), daemon=True).start()
+            # The rules that notify the phone, only while «Llamadas» is on (user's decision, 30/11/2026).
+            threading.Thread(target=modules.gated, args=("llamadas", database_now, lambda own: calls_rules.run(own, settings.data_dir, calls_transport_now), stop), daemon=True).start()
             # Watson's voice: VoiceStudio opened in the background if it is closed (user's request, 16/11/2026).
             threading.Thread(target=tts.open_at_start, args=(database_now,), daemon=True).start()
         try:
@@ -249,6 +261,7 @@ def create_app(
     app.include_router(logs_router(settings))
     app.include_router(connectors_router(settings, secrets))
     app.include_router(agentring_router(settings, secrets, supervisor))
+    app.include_router(calls_settings_router(settings))
     app.include_router(summary_router(settings, time.time()))
     app.include_router(assistant_router(settings, embedder, cache, secrets, engines))
     app.include_router(mail_router(settings, secrets))

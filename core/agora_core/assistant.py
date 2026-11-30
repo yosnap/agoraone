@@ -170,6 +170,8 @@ def system_prompt(settings: dict) -> str:
         "proponer_encargo_orca: solo abre la tarjeta; él revisa la vista previa y lanza.\n"
         "Para sus tareas y tickets de CRMDev, consultar_crmdev; para crear o cambiar una tarea o cambiar un ticket, "
         "proponer_cambio_crmdev: solo abre la tarjeta y él lo guarda con «Guardar en CRMDev»; tú no guardas nada.\n"
+        "Para avisarle al móvil o llamarle, avisar_por_telefono o llamarme: solo abren la tarjeta con el texto exacto y él pulsa el botón; "
+        "nunca envías nada, y un «sí» en el chat no lo envía. Nada marcado como «solo en este Mac» o privado.\n"
         "Si pide investigar algo en internet o información actual que no está en sus notas, propón la investigación con "
         "proponer_investigacion: escribe la pregunta completa (la investigación no ve esta conversación). Solo abre la "
         "tarjeta; no se busca nada hasta que él pulse «Investigar». Para una dirección concreta no hace falta: basta con que "
