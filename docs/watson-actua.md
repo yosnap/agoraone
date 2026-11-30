@@ -21,6 +21,18 @@ Además, si se le pide una **ficha de cliente**, Watson reúne lo que sabe por C
 la propone como nota en «Clientes/<Nombre>». La ficha tiene siempre las mismas secciones: resumen, contacto,
 proyectos, correos, reuniones, tareas y próximos pasos.
 
+## Eliminar una conversación del Asistente
+
+En la lista de conversaciones del Asistente, o en «Conversaciones» junto al grafo del Cerebro, haz clic derecho en una fila o pulsa «⋯» y elige «Eliminar conversación». El botón aparece al pasar el ratón o al enfocar la fila y permanece visible en pantallas táctiles. Revisa el título de la conversación, o su fecha en modo discreto, y pulsa «Eliminar de verdad» o «Cancelar».
+
+Si Watson está respondiendo o investigando en esa conversación, espera a que termine o usa «Detener» antes de borrarla. Si está abierta, al eliminarla verás el Asistente listo para empezar otra conversación.
+
+Se eliminan del historial local los mensajes y las referencias de la conversación. El Asistente retira sus tarjetas e invalida las confirmaciones pendientes que gestiona el núcleo para ese chat. Las notas del vault, los eventos, los correos, los encargos ya enviados, los datos de Hermes y las credenciales se conservan. Antes de borrar, el núcleo guarda una copia de la conversación y sus mensajes en los datos de AgoraOne, en la misma operación que el borrado: si la copia no se puede hacer, no se borra nada. El número de una conversación borrada no se da a otra, así que un menú antiguo nunca borra una conversación nueva. Las copias cifradas generales mantienen su retención habitual y el registro de acciones se conserva.
+
+### Buscar en las conversaciones
+
+Encima de la lista hay una caja «Buscar en las conversaciones». Tras unos 250 ms sin teclear, busca en el título y en todos los mensajes de todas tus conversaciones (no solo las 100 últimas), sin distinguir mayúsculas ni tildes («facturacion» encuentra «Facturación»). Muestra hasta 100 coincidencias, las más recientes primero, con un fragmento de unos 80 caracteres alrededor de la primera coincidencia en un mensaje. Escape o «Borrar» limpian la búsqueda. En modo discreto la lista solo enseña la fecha y nunca el fragmento. La búsqueda es local (`GET /assistant/conversations?q=`, máximo 200 caracteres) y no llama a ningún modelo.
+
 ## Presupuestos
 
 El módulo Presupuestos (entrada «Presupuestos», justo antes de «Central») lee los presupuestos de Central por su
@@ -190,6 +202,15 @@ Decisión del usuario del 20/11/2026. Solo con Claude y con el módulo CRMDev en
 - Cada propuesta va a la organización donde Watson vio el registro; una tarea nueva, a la de su proyecto. Si el mismo
   id aparece en dos organizaciones, la propuesta se rechaza en vez de adivinar. La tarjeta dice a qué organización va,
   y la revisión lo comprueba otra vez con la clave de esa organización.
+- Desde el 23/11/2026 (decisión del usuario: CRMDev será la fuente de clientes y Watson lo sabe todo),
+  `consultar_crmdev` también da las organizaciones conectadas (solo sus nombres), los clientes de cada una con todos
+  los datos sencillos que devuelve CRMDev (correo, teléfono, estado comercial…; nunca un campo con pinta de clave) y,
+  con `cliente`, los tickets o los clientes de ese cliente. `consultar_clientes` da también el correo, el teléfono, el
+  NIF y las notas de cada cliente, para un presupuesto o un cliente nuevo; las fichas reservadas del vault siguen fuera.
+- `proponer_cambio_crmdev` propone un cliente nuevo (`cliente_nuevo`: nombre, empresa, correo, teléfono, estado) en la
+  organización que diga el usuario. Con varias y ninguna dicha se rechaza para que Watson pregunte antes. La tarjeta
+  enseña un selector con todas las organizaciones, por si el usuario quiere otra, y se crea solo con «Guardar en
+  CRMDev» tras la revisión, que comprueba que no exista ya por nombre o correo.
 
 ## Rutas del núcleo
 

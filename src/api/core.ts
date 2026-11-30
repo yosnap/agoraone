@@ -83,11 +83,15 @@ export const putKey = (kind: 'anthropic' | 'compatible', key: string | null) => 
 
 export type Source = { n: number; title: string; folder: string; source: string; ref: string };
 export type AssistantMessage = { role: 'user' | 'assistant'; content: string; sources: Source[]; engine: string | null; model: string | null; failed: boolean; created_at: string };
-export type ConversationSummary = { id: number; title: string; persona: string; updated_at: string };
-export const listAssistantConversations = () => core<{ conversations: ConversationSummary[] }>('/assistant/conversations');
+export type ConversationSummary = { id: number; title: string; persona: string; created_at: string; updated_at: string; snippet?: string | null };
+/** With a query, searches titles and messages of every conversation (accents and case ignored); without one, the latest 100. */
+export const listAssistantConversations = (query?: string) =>
+  core<{ conversations: ConversationSummary[] }>(`/assistant/conversations${query?.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`);
 export const createAssistantConversation = () => core<{ id: number; persona: string }>('/assistant/conversations', {});
 export const getAssistantConversation = (id: number) =>
   core<ConversationSummary & { messages: AssistantMessage[] }>(`/assistant/conversations/${id}`);
+export const deleteAssistantConversation = (id: number, createdAt: string) =>
+  core<{ deleted: true }>(`/assistant/conversations/${id}`, { confirm: true, created_at: createdAt }, 'DELETE');
 
 export type Stage = 'recuerda' | 'web' | 'piensa' | 'responde';
 /** A mail rule Watson proposed: created only with the user's «Crear regla» (or a plain «sí»), exactly as shown. */
@@ -638,7 +642,8 @@ export type OrcaSource = { kind: 'mail'; id: number } | { kind: 'chat'; id: numb
   | { kind: 'crmdev_task' | 'crmdev_ticket'; remote: string; org?: string };
 /** What Watson proposes to take to Orca: it only opens the card, which still needs the preview and «Lanzar en Orca». */
 export type OrcaProposal = OrcaProject & { task: string; agent: OrcaAgent; issue: string | null;
-  /** To one of the user's bots instead of a new agent: still only after «Enviar a <bot>». */ bot?: string; botName?: string; kind?: 'handoff' | 'question' };
+  /** To one of the user's bots instead of a new agent: still only after «Enviar a <bot>». */ bot?: string; botName?: string; kind?: 'handoff' | 'question';
+  /** A task or ticket of CRMDev Watson saw, as the source (its project must be linked with the Central one). */ crmdev?: { kind: 'crmdev_task' | 'crmdev_ticket'; remote: string; org: string } };
 export type OrcaPreview = { id: string; client: string; project: string; repo: string; orcaName: string; agent: OrcaAgent; agentName: string; name: string;
   source: { kind: string; label: string; number?: number; url?: string } | null; sourceText: string | null; prompt: string };
 export const getOrcaProjects = () => core<{ projects: OrcaProject[]; problem: string | null }>('/orca/projects');
@@ -671,3 +676,14 @@ export const createRepoNote = (note: { client: string; project: string; folder: 
   source?: { kind: 'mail' | 'chat'; id: number } }) =>
   core<{ repo: string; root: string; path: string }>('/orca/repo-note', note);
 export const launchOrca = (id: string) => core<{ name: string; surface: 'chat' | 'terminal' | null; repo: string; agentName: string }>('/orca/launch', { id });
+
+export type LogLevel = 'debug' | 'info' | 'warning' | 'error';
+export type LogEntry = { t: string; level: LogLevel; source: 'núcleo' | 'interfaz'; area: string; message: string };
+export const getLogs = (filter: { level?: LogLevel; q?: string; source?: LogEntry['source'] }) => {
+  const query = new URLSearchParams();
+  if (filter.level) query.set('level', filter.level);
+  if (filter.q?.trim()) query.set('q', filter.q.trim());
+  if (filter.source) query.set('source', filter.source);
+  return core<{ entries: LogEntry[]; bytes: number; maxBytes: number }>(`/logs?${query}`);
+};
+export const sendClientLog = (entry: { level: 'info' | 'warning' | 'error'; area: string; message: string }) => core<void>('/logs/client', entry, 'POST');

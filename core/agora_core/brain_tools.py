@@ -9,7 +9,6 @@ import json
 import re
 from datetime import datetime
 import sqlite3
-import unicodedata
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 
@@ -18,6 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from . import brain_chat, crmdev_tools, hermes_tasks, meeting_tools, orca_launch, research
 from .embed import Embedder, VectorCache
 from .search import search
+from .text_fold import fold
 from . import system_words
 
 AUDIENCE = "external"
@@ -101,7 +101,7 @@ SPECS.append({
 })
 SPECS.append({
     "name": "consultar_clientes",
-    "description": ("Lista los clientes del usuario (los de Central y los que guarda en AgoraOne) con sus proyectos activos y webs, y los servidores con su "
+    "description": ("Lista los clientes del usuario (los de Central, CRMDev y los que guarda en AgoraOne) con sus datos (empresa, correo, teléfono, NIF, notas), proyectos activos y webs, y los servidores con su "
                     "estado (green, amber, red o grey). Úsala cuando pregunte por sus clientes, proyectos o servidores. Solo lectura."),
     "schema": {"type": "object", "properties": {"cliente": {"type": "string", "description": "Nombre o parte del nombre (opcional)."}}},
 })
@@ -259,9 +259,10 @@ class Toolbox:
         self.listed: list[dict] = []
         self.events: list[dict] = []
         self.history: list[dict] = []  # every event of this answer, for the action log
-        # Rules proposed to the user, waiting for their confirmation: shared by the router, keyed by a one-time id.
+        # Proposals awaiting confirmation, shared by the router and keyed by a one-time id.
         self.proposals: dict[str, dict] = {}
         self.owner: str | None = None
+        self.conversation_id: int | None = None
         self.meetings_seen: set[int] = set()  # a meeting can only be read once it was found
         self.chats_seen: set[int] = set()  # a reply is only proposed to a conversation consultar_bandeja showed
         self.crmdev_seen: set[tuple[str, str, str]] = set()  # (kind, id, organization) consultar_crmdev showed: only those get proposals
@@ -452,7 +453,7 @@ class Toolbox:
         for key in [k for k, v in self.proposals.items() if v["expires"] < now]:
             del self.proposals[key]
         proposal_id = random.token_urlsafe(12)
-        self.proposals[proposal_id] = {"owner": owner, "issue": issue, "expires": now + PROPOSAL_SECONDS}
+        self.proposals[proposal_id] = {"owner": owner, "conversation_id": self.conversation_id, "issue": issue, "expires": now + PROPOSAL_SECONDS}
         self._record({"tool": "issue_proposal", "id": proposal_id, "issue": issue})
         return json.dumps({"propuesta": {"repositorio": issue["repo"], "titulo": issue["title"]},
                            "estado": "En la pantalla del usuario, esperando «Crear la issue». No está creada."}, ensure_ascii=False)
@@ -462,10 +463,19 @@ class Toolbox:
         def check():
             with self.database() as connection:
                 return orca_launch.propose(connection, args)
+        crmdev = [(kind, args[key]) for key, kind in (("crmdev_tarea", "tareas"), ("crmdev_ticket", "tickets")) if args.get(key)]
+        if len(crmdev) > 1 or (crmdev and args.get("issue")):
+            return json.dumps({"error": "Un encargo lleva un solo origen: una issue, una tarea o un ticket."}, ensure_ascii=False)
         try:
             proposal = await run_in_threadpool(check)
         except orca_launch.OrcaError as error:
             return json.dumps({"error": str(error)}, ensure_ascii=False)
+        if crmdev:  # only what consultar_crmdev showed, with the organization where it was seen
+            kind, item = crmdev[0]
+            org = crmdev_tools._org_of(self.crmdev_seen, kind, str(item))
+            if org is None:
+                return json.dumps({"error": "Busca antes esa tarea o ese ticket con consultar_crmdev."}, ensure_ascii=False)
+            proposal["crmdev"] = {"kind": "crmdev_task" if kind == "tareas" else "crmdev_ticket", "remote": str(item), "org": org}
         self._record({"tool": "orca_proposal", "proposal": proposal})
         return json.dumps({"propuesta": {"repositorio": proposal["repo"], "agente": orca_launch.AGENTS[proposal["agent"]]},
                            "estado": "Tarjeta abierta en la pantalla del usuario: tiene que ver la vista previa y pulsar «Lanzar en Orca». No se ha lanzado nada."},
@@ -501,7 +511,7 @@ class Toolbox:
         for key in [k for k, v in self.proposals.items() if v["expires"] < now]:
             del self.proposals[key]
         proposal_id = random.token_urlsafe(12)
-        self.proposals[proposal_id] = {"owner": self.owner, "chatReply": reply, "expires": now + PROPOSAL_SECONDS}
+        self.proposals[proposal_id] = {"owner": self.owner, "conversation_id": self.conversation_id, "chatReply": reply, "expires": now + PROPOSAL_SECONDS}
         self._record({"tool": "chat_reply_proposal", "id": proposal_id, "reply": reply})
         return json.dumps({"propuesta": {"contacto": reply["contact"], "caracteres": len(reply["text"])},
                            "estado": "En la pantalla del usuario, esperando que la revise. No se ha enviado nada."}, ensure_ascii=False)
@@ -515,8 +525,7 @@ class Toolbox:
 
         wanted = sender.casefold().strip()[:80]
 
-        def plain(value: str) -> str:
-            return "".join(c for c in unicodedata.normalize("NFD", value.casefold()) if unicodedata.category(c) != "Mn")
+        plain = fold
         words = [w for w in plain(text).split() if len(w) > 2 and w not in _SEARCH_STOPWORDS][:8]
 
         def matches(item: dict) -> bool:
@@ -633,7 +642,7 @@ class Toolbox:
         clients = [c for c in directory if not query or query in c["name"].casefold() or query in (c.get("company") or "").casefold()]
         self._record({"tool": "clients", "filter": query, "count": len(clients)})
         return json.dumps({
-            # Never a client's address, phone, tax id nor notes: name, company, domains, webs and projects only.
+            # All of a client's data (user's decision, 23/11/2026), with its webs and projects.
             "clientes": [clients_module.for_model(c) for c in clients[:30]],
             **({"fichas_sin_cliente": [card["name"] for card in cards["cards"][:30]]} if cards["cards"] else {}),
             **({"fichas_sin_cliente_reservadas": cards["hidden"]} if cards["hidden"] else {}),
@@ -692,7 +701,7 @@ class Toolbox:
         for key in [k for k, v in self.proposals.items() if v["expires"] < now]:
             del self.proposals[key]
         proposal_id = random.token_urlsafe(12)
-        self.proposals[proposal_id] = {"owner": self.owner, "rule": clean, "expires": now + PROPOSAL_SECONDS}
+        self.proposals[proposal_id] = {"owner": self.owner, "conversation_id": self.conversation_id, "rule": clean, "expires": now + PROPOSAL_SECONDS}
         self._record({"tool": "rule_proposal", "id": proposal_id, "rule": clean})
         return json.dumps({"propuesta": clean, "estado": "En la pantalla del usuario, esperando su confirmación. No está creada."}, ensure_ascii=False)
 
@@ -718,7 +727,7 @@ class Toolbox:
             del self.proposals[key]
         proposal_id = random.token_urlsafe(12)
         note = {"title": title, "folder": folder, "content": text}
-        self.proposals[proposal_id] = {"owner": self.owner, "note": note, "expires": now + PROPOSAL_SECONDS}
+        self.proposals[proposal_id] = {"owner": self.owner, "conversation_id": self.conversation_id, "note": note, "expires": now + PROPOSAL_SECONDS}
         self._record({"tool": "note_proposal", "id": proposal_id, "note": note})
         return json.dumps({"propuesta": {"titulo": title, "carpeta": folder or "(raíz)"}, "estado": "En la pantalla del usuario, esperando que pulse «Crear la nota». No está creada."}, ensure_ascii=False)
 
@@ -771,7 +780,7 @@ class Toolbox:
         for key in [k for k, v in self.proposals.items() if v["expires"] < now]:
             del self.proposals[key]
         proposal_id = random.token_urlsafe(12)
-        self.proposals[proposal_id] = {"owner": self.owner, "reorg": moves, "expires": now + PROPOSAL_SECONDS}
+        self.proposals[proposal_id] = {"owner": self.owner, "conversation_id": self.conversation_id, "reorg": moves, "expires": now + PROPOSAL_SECONDS}
         self._record({"tool": "reorg_proposal", "id": proposal_id, "summary": summary, "moves": moves})
         return json.dumps({"propuesta": {"cambios": len(moves), "renombrados": sum(1 for m in moves if m["toTitle"])},
                            "rechazados": rejected,
@@ -800,7 +809,7 @@ class Toolbox:
                  "calendar": str(args.get("calendario") or "")[:100] or None}
         now = time.time()
         proposal_id = random.token_urlsafe(12)
-        self.proposals[proposal_id] = {"owner": self.owner, "event": event, "expires": now + PROPOSAL_SECONDS}
+        self.proposals[proposal_id] = {"owner": self.owner, "conversation_id": self.conversation_id, "event": event, "expires": now + PROPOSAL_SECONDS}
         self._record({"tool": "event_proposal", "id": proposal_id, "event": event})
         return json.dumps({"propuesta": {"titulo": title, "inicio": event["start"]}, "estado": "En la pantalla del usuario, esperando «Crear el evento». No está creado."}, ensure_ascii=False)
 
@@ -858,7 +867,7 @@ class Toolbox:
         if args.get("validez_dias"):
             quote["validDays"] = max(1, min(365, int(args["validez_dias"])))
         proposal_id = random.token_urlsafe(12)
-        self.proposals[proposal_id] = {"owner": self.owner, "quote": quote, "expires": time.time() + PROPOSAL_SECONDS}
+        self.proposals[proposal_id] = {"owner": self.owner, "conversation_id": self.conversation_id, "quote": quote, "expires": time.time() + PROPOSAL_SECONDS}
         self._record({"tool": "quote_proposal", "id": proposal_id, "quote": quote})
         return json.dumps({"propuesta": {"cliente": quote["client"], "titulo": title, "partidas": len(items)}, "estado": "En la pantalla del usuario, esperando «Crear en Central». No está creado."}, ensure_ascii=False)
 
@@ -885,7 +894,8 @@ class Toolbox:
             return json.dumps({"error": "Ningún correo de la bandeja de entrada encaja con eso."}, ensure_ascii=False)
         shown = [m for m in found if m["level"] == "normal"]  # what may reach the model: only normal mail
         proposal_id = random.token_urlsafe(12)
-        self.proposals[proposal_id] = {"owner": self.owner, "cleanup": {"action": action, "ids": [m["id"] for m in found]}, "expires": time.time() + PROPOSAL_SECONDS}
+        self.proposals[proposal_id] = {"owner": self.owner, "conversation_id": self.conversation_id,
+                                       "cleanup": {"action": action, "ids": [m["id"] for m in found]}, "expires": time.time() + PROPOSAL_SECONDS}
         self._record({"tool": "cleanup_proposal", "id": proposal_id, "action": action, "messages": found})
         return json.dumps({"propuesta": {"accion": args.get("accion"), "correos": len(found), "ejemplos": [{"de": m["from"], "asunto": m["subject"]} for m in shown[:5]]},
                            "estado": "En la pantalla del usuario, esperando que apruebe la lista. No se ha movido nada."}, ensure_ascii=False)
