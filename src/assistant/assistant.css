@@ -4,6 +4,9 @@
 section.assistant { display:grid; grid-template-columns:260px minmax(0,1fr); grid-template-rows:minmax(0,1fr); height:100%; color:var(--c-173d3c) }
 .assistant-list { border-right:1px solid var(--c-dfe3d6); background:var(--c-fbfaf3); padding:20px 14px; overflow-y:auto; display:flex; flex-direction:column; gap:12px }
 .assistant-list ul { list-style:none; margin:0; padding:0 }
+.assistant-search { display:flex; gap:8px; align-items:center; margin-block:8px }
+.assistant-search input { flex:1; min-width:0 }
+.assistant-conversation-snippet { color:var(--c-173d3c); opacity:.75; overflow-wrap:anywhere }
 .assistant-conversation { position:relative }
 .assistant-conversation-open { width:100%; text-align:left; border:0; background:none; border-radius:10px; padding:10px 45px 10px 10px; color:var(--c-173d3c); display:flex; flex-direction:column; gap:3px }
 .assistant-conversation-open:hover { background:var(--c-eef1e8) }

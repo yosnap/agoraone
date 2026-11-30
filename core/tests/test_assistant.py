@@ -104,6 +104,58 @@ def test_conversaciones_aisladas_por_propietario(setup):
     assert client.get("/assistant/conversations", headers=other).json() == {"conversations": []}
 
 
+def conversacion_con(client, headers, tmp_path, title, messages, updated="2026-11-01T10:00:00Z"):
+    created = client.post("/assistant/conversations", headers=headers).json()
+    with closing(connect(tmp_path / "data" / DB_NAME)) as db:
+        db.execute("UPDATE conversation SET title = ?, updated_at = ? WHERE id = ?", (title, updated, created["id"]))
+        for text in messages:
+            db.execute("INSERT INTO message (conversation_id, role, content, created_at) VALUES (?, 'user', ?, ?)", (created["id"], text, updated))
+        db.commit()
+    return created["id"]
+
+
+def test_buscar_conversaciones_por_titulo_y_mensaje_sin_tildes_ni_mayusculas(setup, tmp_path):
+    client, headers, _, _ = setup
+    por_titulo = conversacion_con(client, headers, tmp_path, "Facturación de octubre", [])
+    por_mensaje = conversacion_con(client, headers, tmp_path, "Otra cosa", ["Hola. " * 30 + "Revisa la FACTURACION del cliente y avísame " + "fin " * 30])
+    conversacion_con(client, headers, tmp_path, "Sin relación", ["nada que ver"])
+    found = client.get("/assistant/conversations", params={"q": "  facturacion "}, headers=headers).json()["conversations"]
+    assert {c["id"] for c in found} == {por_titulo, por_mensaje}
+    by_id = {c["id"]: c for c in found}
+    assert by_id[por_titulo]["snippet"] is None
+    snippet = by_id[por_mensaje]["snippet"]
+    assert "FACTURACION" in snippet and snippet.startswith("…") and snippet.endswith("…") and len(snippet) <= 82
+    assert client.get("/assistant/conversations", params={"q": "Facturación"}, headers=headers).json()["conversations"] == found
+    assert client.get("/assistant/conversations", params={"q": "inexistente"}, headers=headers).json() == {"conversations": []}
+
+
+def test_buscar_encuentra_conversaciones_mas_antiguas_que_las_cien_ultimas(setup, tmp_path):
+    client, headers, _, _ = setup
+    vieja = conversacion_con(client, headers, tmp_path, "Muy antigua", ["el presupuesto del archivo"], updated="2020-01-01T00:00:00Z")
+    with closing(connect(tmp_path / "data" / DB_NAME)) as db:
+        owner = db.execute("SELECT owner FROM conversation WHERE id = ?", (vieja,)).fetchone()[0]
+        db.executemany("INSERT INTO conversation (owner, title, persona, created_at, updated_at) VALUES (?, ?, 'watson', ?, ?)",
+                       [(owner, f"Reciente {n}", "2026-11-02T00:00:00Z", "2026-11-02T00:00:00Z") for n in range(105)])
+        db.commit()
+    listed = client.get("/assistant/conversations", headers=headers).json()["conversations"]
+    assert len(listed) == 100 and vieja not in {c["id"] for c in listed} and all("snippet" not in c for c in listed)
+    assert [c["id"] for c in client.get("/assistant/conversations", params={"q": "archivo"}, headers=headers).json()["conversations"]] == [vieja]
+    assert len(client.get("/assistant/conversations", params={"q": "reciente"}, headers=headers).json()["conversations"]) == 100
+
+
+def test_buscar_conversaciones_solo_del_propietario_y_valida_la_consulta(setup, tmp_path):
+    client, headers, _, _ = setup
+    conversacion_con(client, headers, tmp_path, "Secreto de contabilidad", ["contabilidad"])
+    other = {**headers, "x-agora-owner": OTHER}
+    assert client.get("/assistant/conversations", params={"q": "contabilidad"}, headers=other).json() == {"conversations": []}
+    assert len(client.get("/assistant/conversations", params={"q": "contabilidad"}, headers=headers).json()["conversations"]) == 1
+    same = client.get("/assistant/conversations", headers=headers).json()
+    assert client.get("/assistant/conversations", params={"q": "   "}, headers=headers).json() == same
+    long = client.get("/assistant/conversations", params={"q": "a" * 201}, headers=headers)
+    assert long.status_code == 422 and "200" in long.json()["error"]
+    assert client.get("/assistant/conversations", params={"q": "a" * 200}, headers=headers).status_code == 200
+
+
 def ruta_y_revision(client, headers):
     created = client.post("/assistant/conversations", headers=headers).json()
     path = f"/assistant/conversations/{created['id']}"

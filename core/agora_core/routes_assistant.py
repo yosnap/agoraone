@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from . import assistant, hermes_tasks, research, web_page
+from . import assistant, assistant_search, hermes_tasks, research, web_page
 from .brain_tools import Toolbox
 from .db import DB_NAME, connect, now, transaction
 from .embed import Embedder, VectorCache
@@ -274,10 +274,16 @@ def assistant_router(
         return {"saved": body.key is not None}
 
     @router.get("/conversations")
-    async def conversations(request: Request):
+    async def conversations(request: Request, q: str | None = None):
         owner = owner_of(request)
         if not owner:
             return JSONResponse({"error": "Falta el propietario."}, status_code=400)
+        wanted = " ".join((q or "").split())
+        if len(wanted) > assistant_search.QUERY_LIMIT:
+            return JSONResponse({"error": f"La búsqueda admite como máximo {assistant_search.QUERY_LIMIT} caracteres."}, status_code=422)
+        if wanted:
+            found = await db(lambda c: assistant_search.search_conversations(c, owner, wanted))
+            return {"conversations": found}
         rows = await db(lambda c: c.execute(
             "SELECT id, title, persona, created_at, updated_at FROM conversation WHERE owner = ? ORDER BY updated_at DESC LIMIT 100", (owner,)
         ).fetchall())

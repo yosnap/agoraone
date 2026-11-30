@@ -9,7 +9,6 @@ import json
 import re
 from datetime import datetime
 import sqlite3
-import unicodedata
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 
@@ -18,6 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from . import brain_chat, crmdev_tools, hermes_tasks, meeting_tools, orca_launch, research
 from .embed import Embedder, VectorCache
 from .search import search
+from .text_fold import fold
 from . import system_words
 
 AUDIENCE = "external"
@@ -525,8 +525,7 @@ class Toolbox:
 
         wanted = sender.casefold().strip()[:80]
 
-        def plain(value: str) -> str:
-            return "".join(c for c in unicodedata.normalize("NFD", value.casefold()) if unicodedata.category(c) != "Mn")
+        plain = fold
         words = [w for w in plain(text).split() if len(w) > 2 and w not in _SEARCH_STOPWORDS][:8]
 
         def matches(item: dict) -> bool:
