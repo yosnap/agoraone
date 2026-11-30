@@ -91,7 +91,7 @@ export function ConversationList({ items, query, current, discreet, answering, o
         if (trigger) showMenu(item, trigger);
       }}>
         <button type="button" className="assistant-conversation-open" aria-current={item.id === current ? 'true' : undefined} onClick={() => onOpen(item.id)}>
-          <strong>{item.title}</strong><small>{dateTime(item.updated_at)}</small>
+          <strong>{discreet ? 'Conversación' : item.title}</strong><small>{dateTime(item.updated_at)}</small>
           {!discreet && item.snippet && <small className="assistant-conversation-snippet">{item.snippet}</small>}
         </button>
         <button type="button" className="assistant-conversation-more" aria-label={`Acciones de la conversación ${label}`}
