@@ -2,13 +2,21 @@ import type { Release } from './changelog-types';
 
 // Published versions, newest first. Add the new version here when it is released (same text as its GitHub release).
 export const releases: Release[] = [
-  {"version": "1.10.0", "date": "", "title": "En curso", "summary": "Versión en preparación: lo que ya está en la rama de integración.", "changes": [
+  {"version": "1.10.0", "date": "2026-11-30", "title": "Watson y los clientes de CRMDev, conversaciones y Novedades", "summary": "", "changes": [
     {"kind": "feature", "title": "Versión visible bajo el logo", "detail": "La barra lateral enseña la versión que estás usando."},
     {"kind": "improvement", "title": "Pestañas de Ajustes en una sola fila", "detail": "Se desplazan en horizontal en lugar de saltar de línea, y la elegida queda a la vista."},
     {"kind": "feature", "title": "Novedades", "detail": "Ajustes › Novedades reúne todas las versiones publicadas, cada una con sus cambios por tipo."},
     {"kind": "feature", "title": "Registro de la app", "detail": "Ajustes › Registro enseña el arranque y los avisos y errores del núcleo y de la interfaz, con filtros. Archivo local rotativo de 5 MB como mucho, sin claves ni textos de correos o mensajes."},
     {"kind": "feature", "title": "Hoja de ruta", "detail": "Ajustes › Hoja de ruta enseña lo que viene: en curso, planificado y pensado."},
     {"kind": "improvement", "title": "Clientes y proyectos se envían a CRMDev por separado", "detail": "En CRMDev › Desde Central cada grupo tiene su propio envío: primero los clientes y luego los proyectos. Cada proyecto se enlaza solo con su cliente de CRMDev, también si aún no estaba enlazado pero tiene el mismo nombre. Si su cliente no está en CRMDev, se avisa en la lista y en la revisión, y el proyecto queda sin cliente. Con varias organizaciones, «Sin organización» también se divide en clientes y proyectos."},
+    {"kind": "feature", "title": "Watson conoce los clientes de CRMDev", "detail": "Lee las organizaciones conectadas, sus clientes con todos sus datos y los tickets de cada cliente, y propone clientes nuevos en la organización que elijas. Si hay varias y no has dicho cuál, pregunta. Nada se crea sin «Guardar en CRMDev»."},
+    {"kind": "feature", "title": "Watson lleva a Orca tareas y tickets de CRMDev", "detail": "Propone el encargo de una tarea o un ticket que haya leído y solo se lanza al pulsar «Lanzar en Orca»."},
+    {"kind": "feature", "title": "Eliminar conversaciones del Asistente", "detail": "Desde la lista de conversaciones, tras ver su título y pulsar «Eliminar de verdad». Antes se guarda una copia, y las notas, eventos y encargos que salieron de ella se conservan."},
+    {"kind": "feature", "title": "Buscar en las conversaciones del Asistente", "detail": "Una caja encima de la lista encuentra las conversaciones por su título o por cualquier mensaje, sin distinguir tildes ni mayúsculas. En modo discreto no se ve ni el título ni el fragmento."},
+    {"kind": "improvement", "title": "El teléfono de Central también se compara y se envía a CRMDev", "detail": "Cuando CRMDev lo admite. El envío lee Central en ese momento y manda la empresa que falte en CRMDev."},
+    {"kind": "fix", "title": "Un fallo suelto del micrófono ya no corta la grabación de una reunión"},
+    {"kind": "fix", "title": "Los enlaces que piden una pestaña nueva se abren en el navegador", "detail": "Y la revisión del vault se abre por encima del Cerebro."},
+    {"kind": "fix", "title": "Conexiones HTTPS con los certificados del sistema", "detail": "El núcleo confía en los certificados del sistema. En Windows, lee bien las respuestas de Orca y los puentes de Hermes encuentran la carpeta del usuario."},
     {"kind": "improvement", "title": "Desde Central dice a qué organización de CRMDev va el envío", "detail": "Encima de la lista y en cada botón («Enviar clientes a «…»»). Si la organización aún tiene el nombre que le pone AgoraOne de entrada, se sugiere cambiarlo en Conectores."},
   ] },
   {"version": "1.9.0", "date": "2026-11-21", "title": "Watson en la web, Central y CRMDev, bots de Orca y Windows", "summary": "", "changes": [
