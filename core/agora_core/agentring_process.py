@@ -71,13 +71,13 @@ def _ps(pid: int, field: str) -> str:
     return " ".join(out.stdout.split())
 
 
-def _is_agentring_command(command: str) -> bool:
-    """argv exacto de agentring: `<binario> mcp`, con o sin el intérprete delante (los scripts de pipx lo llevan)."""
+def _is_agentring_command(command: str, sub: str = "mcp") -> bool:
+    """argv exacto de agentring: `<binario> mcp` (o el subcomando `sub`), con o sin el intérprete delante (los scripts de pipx lo llevan)."""
     try:
         tokens = shlex.split(command)
     except ValueError:
         return False
-    return 2 <= len(tokens) <= 3 and tokens[-1] == "mcp" and os.path.basename(tokens[-2]) == BINARY
+    return 2 <= len(tokens) <= 3 and tokens[-1] == sub and os.path.basename(tokens[-2]) == BINARY
 
 
 def process_identity(pid: int) -> str:

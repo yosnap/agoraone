@@ -42,6 +42,13 @@ conversación ya abierta, `/reload-mcp` recarga los servidores sin reiniciar.
 
 Con una carpeta de datos distinta de la predeterminada, añade `--env AGORA_CORE_DATA=/ruta/absoluta`.
 
+## Voz de las llamadas entrantes
+
+Las llamadas entrantes del módulo Llamadas usan un MCP propio del núcleo, solo para la voz, que reutiliza estas mismas
+herramientas de lectura con audiencia `external` (`core/agora_core/calls_voice_mcp.py`). Escucha solo en 127.0.0.1, con
+token por arranque, y añade una cuarta herramienta, `proponer_devolver_llamada`, que solo deja una propuesta en la Bandeja.
+No está disponible para los perfiles de Hermes. Detalles en [Llamadas › Recibir llamadas](llamadas.md#recibir-llamadas).
+
 ## Código
 
 `core/agora_core/brain_mcp.py` (servidor) y `core/tests/test_brain_mcp.py`, que incluye una prueba de

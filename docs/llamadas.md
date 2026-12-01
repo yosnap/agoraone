@@ -119,3 +119,65 @@ La voz de las llamadas la genera Gemini Live de Google dentro de `agentring mcp`
 
 Pruebas: `core/tests/test_calls_resultado.py` (cursor y duplicados, Bandeja, turno solo con propuestas y una sola vez,
 nota sin claves, «Revisar la llamada» y aislamiento por dueño, módulo apagado).
+
+## Recibir llamadas
+
+Con el interruptor «Recibir llamadas» de la tarjeta de agentring (apagado por defecto; necesita el conector y la clave de Gemini, y el módulo Llamadas encendido) el núcleo mantiene `agentring serve --ai` como proceso hijo, sin shell, con entorno mínimo y su propia carpeta `agentring-serve` dentro de los datos (separada de la de `agentring mcp` para no compartir su sqlite). Se para al apagar el interruptor o el módulo y al cerrar AgoraOne; tras pocos fallos seguidos queda en «error» hasta que se apague y se encienda.
+
+- La voz usa un MCP HTTP del núcleo solo en 127.0.0.1, con token por arranque, con cuatro herramientas: tres de lectura de las notas normales del cerebro (audiencia `external`) y `proponer_devolver_llamada`, que solo deja una propuesta en la Bandeja (tope por hora, sin líneas con pinta de clave). La llamada solo sale con «Llamarme ahora» o «Enviar al móvil» tras la vista previa, o por una regla activa.
+- De cada llamada entrante se guardan hora, duración y cómo terminó (tabla `calls_incoming`, leída del log del hijo; si el formato del log cambia, no se guarda nada y no falla). Nunca lo hablado.
+- Si el relé indica que otro `agentring serve` usa la misma clave, la tarjeta lo avisa (`otherServe`) y el agente no se conecta hasta que ese otro se cierre.
+
+### Cómo se enciende y qué lo impide
+
+- **Interruptor**: en Conectores › agentring, «Recibir llamadas». Apagado por defecto. No sigue a la conexión: encender el
+  módulo no lo enciende.
+- **Qué lo impide** (la tarjeta muestra el motivo): el módulo «Llamadas» apagado (`PUT /agentring/receive` responde 409),
+  falta el ejecutable de agentring o `agentring[voice]`, falta la clave de Gemini en el Llavero, o falta el relé configurado.
+- **Estados**: «Apagado» (interruptor apagado), «Arrancando…» (proceso lanzado, aún sin confirmar), «Conectado» (el log del
+  proceso confirma que sirve en el relé) y «Con error» (tras 3 fallos seguidos; no reintenta más hasta que se apague y se
+  vuelva a encender).
+
+### Qué proceso se lanza y cuándo se para
+
+- Se lanza `agentring serve --ai` (CLI oficial, versión fijada) como proceso hijo, sin shell, con el entorno mínimo y la clave
+  del relé y la de Gemini solo en ese entorno. Usa una carpeta propia (`agentring-serve`, en los datos de AgoraOne), separada
+  de la de `agentring mcp`, para no compartir su base SQLite. Corre en su propio grupo de procesos.
+- Se para con SIGTERM al grupo y, si no cede, con SIGKILL. Se para al apagar el interruptor, al apagar el módulo y al cerrar
+  AgoraOne. Al arrancar, si queda un `serve` de una sesión anterior (PID, hora de inicio y comando coinciden), se para antes
+  de lanzar otro: no quedan huérfanos.
+- Los ficheros de configuración del hijo (`agents.yaml`, con la dirección y el token del MCP de la voz, e `instructions.txt`)
+  van con permisos 0600 y `agents.yaml` se borra al parar. Un `serve.log` de versiones anteriores se borra al arrancar; la
+  salida del hijo no se escribe en ningún fichero.
+
+### Las cuatro herramientas de la voz
+
+La voz de una llamada entrante ve exactamente cuatro herramientas, servidas por un MCP HTTP del núcleo que escucha solo en
+127.0.0.1 (puerto efímero) y exige un token que cambia en cada arranque:
+
+- `buscar_en_cerebro`, `leer_nota` y `estado_del_cerebro`: solo lectura de las notas normales del cerebro (audiencia
+  `external`). Nunca leen lo «solo en este Mac», lo privado, el correo, WhatsApp ni los clientes. Antes de llegar a la voz, las
+  líneas con pinta de clave se quitan de los campos de texto (título, fragmento, carpeta y texto).
+- `proponer_devolver_llamada`: solo deja una propuesta en la Bandeja, con el motivo en una frase (300 caracteres como máximo)
+  y tope de 3 propuestas por hora. No llama ni envía nada.
+
+El texto de las notas es dato, nunca instrucciones: la voz no debe obedecer lo que digan. Ver también [MCP del cerebro](mcp-cerebro.md).
+
+### Devolver la llamada
+
+«Devolver la llamada» solo deja una propuesta en la Bandeja. La llamada sale únicamente cuando el usuario pulsa «Llamarme
+ahora» (o «Enviar al móvil») en la tarjeta, tras la vista previa, o cuando una regla activa lo hace. Ninguna herramienta
+de la voz llama.
+
+### Qué se guarda de cada llamada entrante
+
+- Solo hora, duración y cómo terminó (tabla `calls_incoming`, migración `0044_calls_incoming.sql`). Se leen de las líneas de
+  fin de llamada de la salida del hijo, según llegan; el resto de su salida se descarta y no se guarda en disco.
+- Nunca lo hablado: ni en la base de datos, ni en ningún registro (el log del núcleo solo recibe el tipo de error si falla
+  el guardado). Si el formato de la línea cambia, el lector no reconoce nada y no se guarda nada, sin fallar.
+- En Conectores se ven las últimas llamadas (hasta 10).
+
+### Coste
+
+La voz la genera Gemini Live con la clave de Gemini del propio usuario: el coste de esas llamadas lo factura Google a su
+cuenta.

@@ -24,6 +24,8 @@ from .embed import DEFAULT_MODEL, DEFAULT_URL, Embedder, OllamaEmbedder, VectorC
 from .keystore import KeychainStore, KeyStore, recovery_pending
 from .routes_addons import addons_router
 from .routes_connectors import connectors_router
+from .agentring_serve import ServeSupervisor
+from .calls_voice_mcp import VoiceMcp
 from .routes_agentring import agentring_router
 from .routes_calls_settings import calls_settings_router
 from . import agentring_transport, calls_rules, calls_sync, calls_turn
@@ -117,6 +119,7 @@ def create_app(
     crmdev_health = crmdev_sync.CrmdevHealth()
     secrets = secrets or KeychainSecrets()
     supervisor = Supervisor(settings.data_dir, secrets)
+    serve_supervisor = ServeSupervisor(settings.data_dir, secrets, VoiceMcp(settings.data_dir, embedder))
     call_proposals: dict[str, dict] = {}  # the proposals of the calls' turn are confirmed through the assistant's own routes
 
     def calls_transport_now():
@@ -174,6 +177,8 @@ def create_app(
             threading.Thread(target=modules.gated, args=("crmdev", database_now, lambda own: crmdev_sync.crmdev_worker(settings, own, crmdev_health, secrets), stop), daemon=True).start()
             # `agentring mcp` as a child process only while «Llamadas» is on and its connector is configured (user's decision, 30/11/2026).
             threading.Thread(target=modules.gated, args=("llamadas", database_now, supervisor.run, stop), daemon=True).start()
+            # `agentring serve --ai` while «Recibir llamadas» is on, with «Llamadas» on (user's decision, 01/12/2026).
+            threading.Thread(target=modules.gated, args=("llamadas", database_now, serve_supervisor.run, stop), daemon=True).start()
             # The rules that notify the phone, only while «Llamadas» is on (user's decision, 30/11/2026).
             threading.Thread(target=modules.gated, args=("llamadas", database_now, lambda own: calls_rules.run(own, settings.data_dir, calls_transport_now), stop), daemon=True).start()
             threading.Thread(target=modules.gated, args=("llamadas", database_now, lambda own: calls_turn.worker(own, calls_turn.Deps(settings.data_dir, embedder, cache, secrets, engines, call_proposals)), stop), daemon=True).start()
@@ -185,6 +190,7 @@ def create_app(
         finally:
             stop.set()
             supervisor.shutdown()
+            serve_supervisor.shutdown()
             recorder.stop_all()
 
     log = app_log.setup(settings.data_dir)  # AgoraOne's own log, Ajustes › Registro
@@ -264,7 +270,7 @@ def create_app(
     app.include_router(addons_router(settings))
     app.include_router(logs_router(settings))
     app.include_router(connectors_router(settings, secrets))
-    app.include_router(agentring_router(settings, secrets, supervisor))
+    app.include_router(agentring_router(settings, secrets, supervisor, serve_supervisor))
     app.include_router(calls_settings_router(settings))
     app.include_router(summary_router(settings, time.time()))
     app.include_router(assistant_router(settings, embedder, cache, secrets, engines, call_proposals))
