@@ -10,8 +10,8 @@ import type { HermesWork } from '../../shared/hermes-work';
 import type { ProfileSkill, ProfileSkillDetail } from '../../shared/hermes-skills';
 let csrf = '';
 let sessionSettled: () => void = () => undefined;
-/** Settles once `getStatus` has answered (with or without a token): requests made while the screen mounts wait for
- * it, or `/api/core` would refuse them for lacking the CSRF header. */
+/** Settles once `getStatus` has brought the CSRF token: reads made while the screen mounts wait for it, or `/api/core`
+ * would refuse them. Without a token (backend offline or locked) it stays pending and nothing is read. */
 export const sessionReady = new Promise<void>(resolve => { sessionSettled = resolve; });
 /** An error answered by the backend, with its HTTP status (409 means the data changed meanwhile). */
 export class ApiError extends Error { constructor(message: string, public status: number, public data?: Record<string, unknown>) { super(message); } }
@@ -34,10 +34,10 @@ async function enterWithLink() {
   await fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
 }
 export async function getStatus() {
-  try {
-    await enterWithLink();
-    const status = await request<Status>('/status'); csrf = status.csrf; return status;
-  } finally { sessionSettled(); }
+  await enterWithLink();
+  const status = await request<Status>('/status'); csrf = status.csrf;
+  if (csrf) sessionSettled();
+  return status;
 }
 export const getHermesCatalog = () => request<HermesCatalog>('/hermes/catalog');
 export const getHermesActivity = () => request<HermesActivity>('/hermes/activity');
