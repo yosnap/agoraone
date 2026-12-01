@@ -7,7 +7,7 @@ salvo en este equipo o en una red privada (un relé propio en la red local)."""
 
 import json
 
-from . import calls_transport, web_api
+from . import agentring_gemini, calls_transport, web_api
 from .web_api import Connection, WebApiError
 
 SECRET = "agentring-api-key"
@@ -55,9 +55,10 @@ def _id_of(answer: dict, *keys: str) -> str | None:
 class AgentringTransport:
     """El contrato `calls_transport.Transport` sobre agentring: mensajes por REST y llamadas por `agentring mcp`."""
 
-    def __init__(self, target: Connection, data_dir):
+    def __init__(self, target: Connection, data_dir, secrets=None):
         self.target = target
         self.data_dir = data_dir
+        self.secrets = secrets
 
     def status(self) -> calls_transport.TransportStatus:
         return status(self.target)
@@ -82,7 +83,12 @@ class AgentringTransport:
     def call(self, reason: str, context: str) -> calls_transport.CallResult:
         from . import agentring_mcp
 
-        result = agentring_mcp.call_tool(self.target, self.data_dir, "call", {"reason": reason, "context": context})
+        try:  # la clave de Gemini se lee aquí, al llamar, y solo aquí: el sondeo no toca el Llavero
+            gemini_key = agentring_gemini.read(self.secrets) if self.secrets is not None else None
+        except WebApiError as error:
+            raise calls_transport.TransportError(str(error)) from None
+        result = agentring_mcp.call_tool(self.target, self.data_dir, "call", {"reason": reason, "context": context},
+                                         gemini_key=gemini_key)
         text = " ".join(part.get("text", "") for part in result.get("content", []) if isinstance(part, dict) and isinstance(part.get("text"), str))
         if "no_devices" in text:
             raise calls_transport.NoDevices(calls_transport.NO_DEVICES_MESSAGE)
@@ -90,7 +96,7 @@ class AgentringTransport:
         if result.get("isError") and ("busy" in lowered or "already on a call" in lowered):
             raise calls_transport.Busy(calls_transport.BUSY_MESSAGE)
         if result.get("isError"):
-            raise calls_transport.TransportError("agentring no pudo hacer la llamada.")
+            raise calls_transport.TransportError(agentring_gemini.explain(text, self.target.key, gemini_key))
         call_id = None
         try:
             parsed = json.loads(text)
@@ -163,4 +169,4 @@ def _with_reason(transport: "AgentringTransport", event: "calls_transport.Event"
 def transport_of(connection, secrets, data_dir) -> "AgentringTransport | None":
     """El transporte con la conexión guardada (dirección y clave), o None si el conector no está configurado."""
     target = web_api.connection_of(SPEC, connection, secrets)
-    return AgentringTransport(target, data_dir) if target else None
+    return AgentringTransport(target, data_dir, secrets) if target else None

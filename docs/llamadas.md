@@ -87,6 +87,10 @@ recorte, `NoDevices`, reglas de permisos pendientes de Hermes y de propuestas de
 herramientas de Watson, confirmación con otro dueño o token usado, módulo apagado y ajustes por API) y la de render
 `src/assistant/call-proposals.test.ts`.
 
+## Clave de Gemini
+
+La voz de las llamadas la genera Gemini Live de Google dentro de `agentring mcp`, que exige la variable `GEMINI_API_KEY`. El usuario la guarda en la tarjeta del conector agentring (Conectores): va solo al Llavero (cuenta `agentring-gemini`), nunca vuelve al cliente (la tarjeta solo dice «Guardada» o «Falta», con «Olvidar») y solo se añade al entorno del proceso hijo que hace la llamada. No se escribe en ningún `.env` ni en el registro. El audio de las llamadas va a Google. Si falta la clave o `agentring[voice]`, la tarjeta lo dice; cualquier otro fallo de la herramienta queda saneado en el registro del núcleo (`agora.agentring`).
+
 ## Resultado de las llamadas
 
 - **Qué sale y adónde**: nada nuevo sale de AgoraOne en esta parte; solo se lee. El núcleo sondea los eventos del relé

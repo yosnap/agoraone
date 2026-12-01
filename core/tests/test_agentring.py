@@ -354,6 +354,179 @@ def test_conectar_con_hermes_rechaza_lo_que_ya_no_es_lo_visto(tmp_path, hermes):
 def test_todas_las_rutas_exigen_la_cookie_de_acceso(tmp_path):
     settings, app = app_with(tmp_path, MemorySecrets())
     with TestClient(app, base_url=f"http://{settings.authority}") as client:
-        for method, path in (("get", "/agentring/status"), ("post", "/agentring/hermes/preview"), ("post", "/agentring/hermes/connect")):
+        for method, path in (("get", "/agentring/status"), ("post", "/agentring/hermes/preview"), ("post", "/agentring/hermes/connect"),
+                             ("get", "/agentring/gemini"), ("put", "/agentring/gemini"), ("delete", "/agentring/gemini")):
             assert getattr(client, method)(path).status_code in (401, 403), path
         assert client.get("/agentring/status", headers=HEADERS).status_code == 200
+
+
+GEMINI = "AIza" + "Sy" * 12
+
+
+def test_child_env_pasa_la_clave_de_gemini_solo_si_existe(tmp_path):
+    target = Connection("http://127.0.0.1:1", KEY)
+    assert "GEMINI_API_KEY" not in agentring_process.child_env(target, tmp_path)
+    assert agentring_process.child_env(target, tmp_path, GEMINI)["GEMINI_API_KEY"] == GEMINI
+
+
+def test_la_clave_de_gemini_vive_en_el_llavero_y_no_sale_en_rutas_ni_registro(tmp_path, caplog):
+    caplog.set_level(logging.DEBUG)
+    secrets = MemorySecrets()
+    settings, app = app_with(tmp_path, secrets)
+    with TestClient(app, base_url=f"http://{settings.authority}") as client:
+        assert client.get("/agentring/gemini", headers=HEADERS).json() == {"saved": False}
+        assert client.put("/agentring/gemini", json={"key": "corta"}, headers=HEADERS).status_code == 422
+        put = client.put("/agentring/gemini", json={"key": GEMINI}, headers=HEADERS)
+        assert put.status_code == 200 and put.json() == {"saved": True}
+        got = client.get("/agentring/gemini", headers=HEADERS)
+        listing = client.get("/connectors", headers=HEADERS).text
+        status = client.get("/agentring/status", headers=HEADERS).text
+        assert got.json() == {"saved": True}
+        assert secrets.values.get("agentring-gemini") == GEMINI
+        gone = client.delete("/agentring/gemini", headers=HEADERS)
+        assert gone.json() == {"saved": False} and "agentring-gemini" not in secrets.values
+    for text in (put.text, got.text, listing, status, gone.text, caplog.text):
+        assert GEMINI not in text
+
+
+def test_errores_de_llamada_se_traducen_y_el_resto_se_registra_saneado(caplog):
+    from agora_core import agentring_gemini
+
+    assert "clave de Gemini" in agentring_gemini.explain("error: GEMINI_API_KEY is not set")
+    assert "agentring[voice]" in agentring_gemini.explain("Voice support is not installed")
+    caplog.set_level(logging.WARNING)
+    assert agentring_gemini.explain(f"fallo raro con {GEMINI} y {KEY}", KEY, GEMINI) == agentring_gemini.GENERIC
+    assert "fallo raro" in caplog.text and GEMINI not in caplog.text and KEY not in caplog.text
+
+
+def test_la_llamada_traduce_el_fallo_de_la_herramienta(tmp_path, monkeypatch):
+    from agora_core import agentring_mcp, calls_transport
+
+    secrets = MemorySecrets()
+    secrets.put("agentring-gemini", GEMINI)
+    transport = agentring_transport.AgentringTransport(Connection("http://127.0.0.1:1", KEY), tmp_path, secrets)
+    seen = {}
+
+    def fake(target, data_dir, name, arguments, seconds=0, gemini_key=None):
+        seen["key"] = gemini_key
+        return {"isError": True, "content": [{"type": "text", "text": "GEMINI_API_KEY is required"}]}
+
+    monkeypatch.setattr(agentring_mcp, "call_tool", fake)
+    with pytest.raises(calls_transport.TransportError, match="clave de Gemini"):
+        transport.call("motivo", "contexto")
+    assert seen["key"] == GEMINI
+
+
+def test_clave_rechazada_no_se_dice_que_falta(caplog):
+    from agora_core import agentring_gemini
+
+    assert agentring_gemini.explain("Gemini Live needs an API key (GEMINI_API_KEY)") == agentring_gemini.MISSING_KEY
+    assert agentring_gemini.explain("invalid GEMINI_API_KEY, rejected by Google") == agentring_gemini.REJECTED_KEY
+
+
+def test_el_saneado_enmascara_key_bearer_y_token_y_recorta_a_200(caplog):
+    from agora_core import agentring_gemini
+
+    text = "url ?key=secreto1 y Bearer abc123 y token_x=otro2 " + "x" * 400
+    clean = agentring_gemini.scrub(text)
+    for leaked in ("secreto1", "abc123", "otro2"):
+        assert leaked not in clean
+    caplog.set_level(logging.WARNING)
+    assert agentring_gemini.explain(text) == agentring_gemini.GENERIC
+    logged = caplog.records[-1].getMessage().split(": ", 1)[1]
+    assert len(logged) <= 200 and "secreto1" not in logged
+
+
+def test_la_clave_de_gemini_se_lee_al_llamar_y_no_al_crear_el_transporte(tmp_path, monkeypatch):
+    class Counting(MemorySecrets):
+        reads: list = []
+
+        def get(self, account):
+            Counting.reads.append(account)
+            return super().get(account)
+
+    secrets = Counting()
+    secrets.put("agentring-gemini", GEMINI)
+    Counting.reads = []
+    monkeypatch.setattr(web_api, "connection_of", lambda spec, connection, store: Connection("http://127.0.0.1:1", KEY))
+    transport = agentring_transport.transport_of(None, secrets, tmp_path)
+    assert transport is not None and "agentring-gemini" not in Counting.reads
+
+
+def test_llavero_caido_al_llamar_da_el_error_del_almacen(tmp_path):
+    from agora_core import calls_transport
+
+    class Broken(MemorySecrets):
+        def get(self, account):
+            raise RuntimeError("sin almacén")
+
+    transport = agentring_transport.AgentringTransport(Connection("http://127.0.0.1:1", KEY), tmp_path, Broken())
+    with pytest.raises(calls_transport.TransportError, match="almacén de secretos"):
+        transport.call("motivo", "contexto")
+
+
+def test_call_tool_pasa_la_clave_de_gemini_al_hijo_y_el_supervisor_no(tmp_path, monkeypatch):
+    from agora_core import agentring_mcp, calls_transport
+
+    envs = []
+
+    class FakePopen:
+        def __init__(self, args, **kwargs):
+            envs.append(kwargs.get("env", {}))
+            raise OSError("no arranca")
+
+    monkeypatch.setattr(agentring_process, "find_binary", lambda: "/bin/agentring")
+    monkeypatch.setattr(agentring_mcp.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(modules, "state", lambda connection: {"llamadas": True})
+    with pytest.raises(OSError):
+        agentring_mcp.call_tool(Connection("http://127.0.0.1:1", KEY), tmp_path, "call", {}, gemini_key=GEMINI)
+    assert envs[-1]["GEMINI_API_KEY"] == GEMINI
+    assert "GEMINI_API_KEY" not in agentring_process.child_env(Connection("http://127.0.0.1:1", KEY), tmp_path)
+    source = (__import__("pathlib").Path(agentring_process.__file__)).read_text()
+    assert "child_env(target, self.data_dir)" in source and calls_transport  # el Supervisor no la recibe
+
+
+def test_error_jsonrpc_de_la_herramienta_se_traduce_o_es_generico(tmp_path, monkeypatch):
+    from agora_core import agentring_mcp, calls_transport
+
+    answers = iter([{"error": {"message": "invalid GEMINI_API_KEY"}}, {"error": {"code": 1}}, {"error": {"message": 5}}])
+
+    class FakeStream:
+        def readline(self, *_):
+            return b""
+
+    class FakeProc:
+        stdin = type("S", (), {"write": lambda self, b: None, "flush": lambda self: None})()
+        stdout = FakeStream()
+
+    monkeypatch.setattr(agentring_process, "find_binary", lambda: "/bin/agentring")
+    monkeypatch.setattr(agentring_process, "stop_process", lambda process, seconds: None)
+    monkeypatch.setattr(agentring_mcp.subprocess, "Popen", lambda *a, **k: FakeProc())
+    monkeypatch.setattr(modules, "state", lambda connection: {"llamadas": True})
+    monkeypatch.setattr(agentring_mcp, "_wait_for", lambda lines, ident, seconds, *rest: next(answers) if ident == 2 else {})
+    expected = ["Gemini rechazó", "no pudo hacer la llamada", "no pudo hacer la llamada"]
+    for text in expected:
+        with pytest.raises(calls_transport.TransportError, match=text):
+            agentring_mcp.call_tool(Connection("http://127.0.0.1:1", KEY), tmp_path, "call", {}, gemini_key=GEMINI)
+
+
+def test_llavero_caido_da_503_y_cuerpo_invalido_422_y_la_clave_se_guarda_recortada(tmp_path):
+    class Broken(MemorySecrets):
+        def get(self, account):
+            raise RuntimeError("sin almacén")
+
+        def put(self, account, value):
+            raise RuntimeError("sin almacén")
+
+    settings, app = app_with(tmp_path, Broken())
+    with TestClient(app, base_url=f"http://{settings.authority}") as client:
+        for response in (client.get("/agentring/gemini", headers=HEADERS), client.delete("/agentring/gemini", headers=HEADERS),
+                         client.put("/agentring/gemini", json={"key": GEMINI}, headers=HEADERS)):
+            assert response.status_code == 503 and GEMINI not in response.text
+    secrets = MemorySecrets()
+    settings, app = app_with(tmp_path / "otro", secrets)
+    with TestClient(app, base_url=f"http://{settings.authority}") as client:
+        assert client.put("/agentring/gemini", content="{no es json", headers={**HEADERS, "content-type": "application/json"}).status_code == 422
+        assert client.put("/agentring/gemini", json={"key": GEMINI, "relleno": "x" * 2000}, headers=HEADERS).status_code == 422
+        assert client.put("/agentring/gemini", json={"key": f"  {GEMINI}\n "}, headers=HEADERS).status_code == 200
+        assert secrets.values["agentring-gemini"] == GEMINI
