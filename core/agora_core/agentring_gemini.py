@@ -10,13 +10,14 @@ from .web_api import WebApiError
 
 ACCOUNT = "agentring-gemini"
 ENV_NAME = "GEMINI_API_KEY"
-KEY_PATTERN = re.compile(r"[A-Za-z0-9_\-]{20,200}")
+# Las claves de AI Studio son «AIza…» o, las nuevas, «AQ.…» con un punto; se acepta ASCII visible sin espacios.
+KEY_PATTERN = re.compile(r"[\x21-\x7e]{20,512}")
 MISSING_KEY = "Falta la clave de Gemini: añádela en Conectores › agentring."
 MISSING_VOICE = "Falta agentring[voice] en este equipo: reinstala agentring con esa opción (la orden está en Conectores › agentring)."
 REJECTED_KEY = "Gemini rechazó la clave: revísala en Conectores › agentring."
 GENERIC = "agentring no pudo hacer la llamada."
 LOG_LIMIT = 200
-_TOKENS = re.compile(r"(AIza[A-Za-z0-9_\-]{10,}|ak_[A-Za-z0-9_\-]{8,}|(?i:key|token\w*)\s*=\s*\S+|(?i:bearer)\s+\S+)")
+_TOKENS = re.compile(r"(AIza[A-Za-z0-9_\-]{10,}|AQ\.[A-Za-z0-9_.\-]{10,}|ak_[A-Za-z0-9_\-]{8,}|(?i:key|token\w*)\s*=\s*\S+|(?i:bearer)\s+\S+)")
 # Lo que dice agentring cuando no hay clave: «Gemini Live needs an API key (GEMINI_API_KEY)»; otros textos de «no está» por si cambia.
 _MISSING = re.compile(r"needs an api key|not set|is required|missing|not found|empty", re.IGNORECASE)
 log = logging.getLogger("agora.agentring")
