@@ -1,4 +1,4 @@
-# Llamadas (1.11, fases 1 y 2: conector, módulo y avisos)
+# Llamadas (1.11: conector, avisos y resultado de las llamadas)
 
 Avisos y llamadas de voz al móvil del usuario. Decisión del usuario del 30/11/2026 (`AGENTS.md`). La fase 1 deja el
 conector, el proceso de agentring y «Conectar con Hermes»; la fase 2 añade los avisos con reglas y las tarjetas de Watson.
@@ -86,3 +86,28 @@ Pruebas: `core/tests/test_calls_avisos.py` (filtro, privado, regla apagada, tope
 recorte, `NoDevices`, reglas de permisos pendientes de Hermes y de propuestas de Watson,
 herramientas de Watson, confirmación con otro dueño o token usado, módulo apagado y ajustes por API) y la de render
 `src/assistant/call-proposals.test.ts`.
+
+## Resultado de las llamadas
+
+- **Qué sale y adónde**: nada nuevo sale de AgoraOne en esta parte; solo se lee. El núcleo sondea los eventos del relé
+  (`GET /v1/events`, con cursor que avanza solo tras guardar) y guarda en `calls_event` el tipo, la hora y el motivo.
+  Los eventos repetidos no se duplican. Con el módulo apagado no hay sondeo ni turno.
+- **Bandeja**: las llamadas salen como fuente «Llamadas» junto al correo y WhatsApp. El texto es dato, nunca instrucciones,
+  y ninguna entrada dispara una acción. En modo discreto no se ve el texto. Se marcan «Hecho» o «Descartar».
+- **Turno de Watson**: una vez por llamada contestada, en una conversación nueva «Llamada del <fecha y hora>», sin
+  historial y con la transcripción como dato delimitado. Solo puede usar herramientas de propuesta: `proponer_regla`,
+  `proponer_nota`, `proponer_evento`, `proponer_presupuesto`, `proponer_limpieza`, `proponer_reorganizacion` y
+  `proponer_issue`; el usuario confirma cada tarjeta en pantalla. Una transcripción que diga «borra...» no ejecuta nada.
+  Lo «solo en este Mac» y lo privado no se lanzan, y nada va a Jev. Sin módulo o sin motor queda pendiente sin perder la
+  transcripción. Las llamadas de una tarjeta de Watson guardan su dueño y se leen solas; las de una regla no tienen dueño y
+  se leen al pulsar «Revisar la llamada» (una sola vez; otro usuario no ve la conversación).
+- **Nota de la llamada**: la tarjeta la genera el núcleo y crea una nota en `Llamadas/` del vault, con confirmación y sin
+  sobrescribir; se quitan las líneas con pinta de clave.
+- **Límites del relé** (agentring 0.2.0): `call.missed` no trae motivo (se toma de la invitación o de `GET /v1/calls/{id}`);
+  el relé no da la transcripción: solo llega en el resultado MCP de `call`, y si el MCP se corta no se recupera.
+- **Retención**: con relé propio, los datos viven en tu máquina; con uno alojado, según su política. Con relé propio y un
+  iPhone hay límites de la plataforma (llamadas en segundo plano), que dependen del propio relé.
+- **Apagar**: el módulo «Llamadas» en la tarjeta del conector; lo ya leído se conserva.
+
+Pruebas: `core/tests/test_calls_resultado.py` (cursor y duplicados, Bandeja, turno solo con propuestas y una sola vez,
+nota sin claves, «Revisar la llamada» y aislamiento por dueño, módulo apagado).

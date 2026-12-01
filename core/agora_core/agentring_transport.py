@@ -97,10 +97,67 @@ class AgentringTransport:
             call_id = _id_of(parsed, "call_id", "id") if isinstance(parsed, dict) else None
         except ValueError:
             pass
-        return calls_transport.CallResult(call_id, text[:2000] or None)
+        return calls_transport.CallResult(call_id, text[:20000] or None)
 
     def events(self, since: str | None = None) -> list[calls_transport.Event]:
-        return []
+        """Eventos del relé tras `since` (su `seq`), solo los que importan a la Bandeja: perdida, rechazo, fin y mensajes del móvil."""
+        found: list[calls_transport.Event] = []
+        reasons: dict[str, str] = {}
+        after = since if since and since.isdigit() else "0"
+        for _ in range(5):  # un sondeo no se come el relé: como mucho cinco páginas
+            answer = web_api.request(SPEC, self.target, "GET", f"/v1/events?after_seq={after}&limit=100")
+            rows = answer.get("events")
+            if not isinstance(rows, list):
+                raise WebApiError("error", ODD)
+            for row in rows:
+                if isinstance(row, dict):
+                    seq = row.get("seq")
+                    event = _event_of(row, reasons)
+                    if isinstance(seq, int) and not isinstance(seq, bool):
+                        after = str(max(int(after), seq))
+                        if event:
+                            found.append(event)
+            if answer.get("has_more") is not True or not rows:
+                break
+        # Una perdida sin motivo en el relé lo recibe del detalle de la llamada; si no, queda sin motivo.
+        return [_with_reason(self, e) if e.kind == "missed" and not e.reason else e for e in found] + (
+            [calls_transport.Event("cursor", None, None, after)] if after != (since or "0") else [])
+
+    def call_detail(self, call_id: str) -> "calls_transport.CallDetail | None":
+        from urllib.parse import quote
+        try:
+            answer = web_api.request(SPEC, self.target, "GET", f"/v1/calls/{quote(call_id, safe='')}")
+        except WebApiError:
+            return None
+        state, reason = answer.get("state") or answer.get("status"), answer.get("reason")
+        return calls_transport.CallDetail(state[:40] if isinstance(state, str) else None, reason[:200] if isinstance(reason, str) else None)
+
+
+def _event_of(row: dict, reasons: dict[str, str]) -> "calls_transport.Event | None":
+    kind, seq, data = row.get("type"), str(row.get("seq")), row.get("data") if isinstance(row.get("data"), dict) else row
+    call_id = _id_of(data, "call_id")
+    ts = row.get("ts")
+    at = None
+    if isinstance(ts, int) and not isinstance(ts, bool) and ts > 0:  # el relé da milisegundos desde 1970
+        from datetime import UTC, datetime
+        at = datetime.fromtimestamp(ts / 1000, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    reason = data.get("reason") if isinstance(data.get("reason"), str) else None
+    if kind == "call.invite" and call_id and reason:
+        reasons[call_id] = reason[:200]  # el motivo de una llamada perdida viene de su invitación
+        return None
+    if kind in ("call.missed", "call.decline", "call.end"):
+        mapped = {"call.missed": "missed", "call.decline": "declined", "call.end": "ended"}[kind]
+        return calls_transport.Event(mapped, call_id, at, seq, (reason[:200] if reason else reasons.get(call_id or "")))
+    if kind == "msg.new" and data.get("from") == "user" and isinstance(data.get("text"), str):
+        return calls_transport.Event("message", call_id, at, seq, None, data["text"][:4000])
+    return None
+
+
+def _with_reason(transport: "AgentringTransport", event: "calls_transport.Event") -> "calls_transport.Event":
+    detail = transport.call_detail(event.call_id) if event.call_id else None
+    if not detail or not detail.reason:
+        return event
+    return calls_transport.Event(event.kind, event.call_id, event.at, event.cursor, detail.reason)
 
 
 def transport_of(connection, secrets, data_dir) -> "AgentringTransport | None":

@@ -190,11 +190,11 @@ class CleanupChoice(BaseModel):
 
 def assistant_router(
     settings: Settings, embedder: Embedder | None, cache: VectorCache, secrets,
-    engines: Callable[[dict, object], list[Engine]] = default_engines,
+    engines: Callable[[dict, object], list[Engine]] = default_engines, proposals: dict[str, dict] | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/assistant")
     # Proposals awaiting confirmation: one-time ids, for one hour, for their owner and conversation.
-    proposals: dict[str, dict] = {}
+    proposals = {} if proposals is None else proposals  # shared with the calls' turn, which proposes the same way
     active_turns: Counter[tuple[str, int]] = Counter()
     deleting: set[tuple[str, int]] = set()
 

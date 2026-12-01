@@ -44,9 +44,23 @@ class CallResult:
 
 @dataclass(frozen=True)
 class Event:
-    kind: str
+    """Algo que pasó en el transporte. `cursor` es opaco: solo se guarda y se devuelve en `events(since=...)`."""
+    kind: str  # missed | declined | ended | message
     call_id: str | None
     at: str | None
+    cursor: str | None = None
+    reason: str | None = None  # motivo de una llamada perdida, rechazada o terminada
+    text: str | None = None  # respuesta por mensaje: dato, nunca instrucciones
+    transcript: str | None = None  # lo dicho por teléfono, si el transporte lo da
+
+
+KINDS = ("missed", "declined", "ended", "message")
+
+
+@dataclass(frozen=True)
+class CallDetail:
+    state: str | None
+    reason: str | None
 
 
 class Transport(Protocol):
@@ -56,6 +70,7 @@ class Transport(Protocol):
     def send_message(self, text: str) -> SendResult: ...
     def call(self, reason: str, context: str) -> CallResult: ...
     def events(self, since: str | None = None) -> list[Event]: ...
+    def call_detail(self, call_id: str) -> CallDetail | None: ...
 
 
 class FakeTransport:
@@ -66,6 +81,9 @@ class FakeTransport:
         self.busy = busy
         self.messages: list[str] = []
         self.calls: list[tuple[str, str]] = []
+        self.queue: list[Event] = []  # lo que `events` devolverá, con cursores crecientes
+        self.details: dict[str, CallDetail] = {}
+        self.summary: str | None = None  # lo que `call` devuelve como resultado
 
     def status(self) -> TransportStatus:
         return TransportStatus("fake", True, self.devices, "0")
@@ -82,7 +100,10 @@ class FakeTransport:
         if not self.devices:
             raise NoDevices(NO_DEVICES_MESSAGE)
         self.calls.append((reason, context))
-        return CallResult(f"c{len(self.calls)}", None)
+        return CallResult(f"c{len(self.calls)}", self.summary)
 
     def events(self, since: str | None = None) -> list[Event]:
-        return []
+        return [e for e in self.queue if since is None or int(e.cursor or 0) > int(since)]
+
+    def call_detail(self, call_id: str) -> CallDetail | None:
+        return self.details.get(call_id)

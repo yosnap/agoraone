@@ -11,7 +11,7 @@ import sqlite3
 import threading
 from datetime import datetime
 
-from . import agentring_outbound, alerts, calls_log, calls_pending, calls_transport
+from . import agentring_outbound, alerts, calls_log, calls_pending, calls_store, calls_transport
 from . import modules
 from .db import DB_NAME, connect, now as utc_now, transaction
 
@@ -84,6 +84,7 @@ def deliver(connection: sqlite3.Connection, transport: calls_transport.Transport
         if mode == "call":
             result = transport.call(outcome.reason or outcome.text[:200], outcome.text)
             calls_log.record(connection, rule, "call", "sent", call_id=result.call_id)
+            calls_store.save_result(connection, result.call_id, rule, result.summary, None)
         else:
             transport.send_message(outcome.text)
             calls_log.record(connection, rule, "message", "sent")

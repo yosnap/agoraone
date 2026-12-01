@@ -23,11 +23,11 @@ const sorts: { value: Sort; label: string }[] = [
   { value: 'sender', label: 'Por remitente' }, { value: 'kind', label: 'Por tipo' },
 ];
 
-const sources: { value: SourceFilter; label: string }[] = [{ value: 'all', label: 'Todas' }, { value: 'mail', label: 'Correo' }, { value: 'chat', label: 'WhatsApp' }];
+const sources: { value: SourceFilter; label: string }[] = [{ value: 'all', label: 'Todas' }, { value: 'mail', label: 'Correo' }, { value: 'chat', label: 'WhatsApp' }, { value: 'call', label: 'Llamadas' }];
 
 /** Mail or WhatsApp at a glance: the same icon in the source switch and on each card. */
-export function SourceIcon({ source }: { source: 'mail' | 'chat' }) {
-  return <ActionIcon name={source === 'chat' ? 'whatsapp' : 'mail'} className={`source-icon source-icon-${source}`}/>;
+export function SourceIcon({ source }: { source: 'mail' | 'chat' | 'call' }) {
+  return <ActionIcon name={source === 'chat' ? 'whatsapp' : source === 'call' ? 'send' : 'mail'} className={`source-icon source-icon-${source}`}/>;
 }
 
 /** The source switch shown next to the scopes: all, mail only or WhatsApp only, each with its icon and count. */

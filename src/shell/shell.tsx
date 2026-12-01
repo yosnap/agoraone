@@ -59,6 +59,11 @@ export function Shell() {
     listening.current = true;
     window.addEventListener('agora:listen', () => { setShell(previous => ({ ...previous, section: 'brain' })); window.setTimeout(requestListen, 150); });
   }
+  const going = useRef(false);
+  if (!going.current && typeof window !== 'undefined') {
+    going.current = true;
+    window.addEventListener('agora:go', event => { const target = (event as CustomEvent<Section>).detail; if (target === 'assistant') setShell(previous => ({ ...previous, section: target })); });
+  }
   const go = useCallback((next: Section) => { if (next === 'office') setOfficeVisited(true); setShell(previous => ({ ...previous, section: next })); }, []);
   // Discreet mode closes the connectors' windows too (Central, CRMDev, the fábrica): they would keep showing what discreet mode hides.
   const setDiscreet = (on: boolean) => {

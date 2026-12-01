@@ -26,7 +26,8 @@ from .routes_addons import addons_router
 from .routes_connectors import connectors_router
 from .routes_agentring import agentring_router
 from .routes_calls_settings import calls_settings_router
-from . import agentring_transport, calls_rules
+from . import agentring_transport, calls_rules, calls_sync, calls_turn
+from .routes_calls import calls_router
 from .agentring_process import Supervisor
 from .routes_assistant import KeychainSecrets, assistant_router, default_engines
 from .entity_worker import ExtractHealth, entity_worker
@@ -116,6 +117,7 @@ def create_app(
     crmdev_health = crmdev_sync.CrmdevHealth()
     secrets = secrets or KeychainSecrets()
     supervisor = Supervisor(settings.data_dir, secrets)
+    call_proposals: dict[str, dict] = {}  # the proposals of the calls' turn are confirmed through the assistant's own routes
 
     def calls_transport_now():
         """The transport of the saved connector, or None while it is not configured (the rules then do nothing)."""
@@ -174,6 +176,8 @@ def create_app(
             threading.Thread(target=modules.gated, args=("llamadas", database_now, supervisor.run, stop), daemon=True).start()
             # The rules that notify the phone, only while «Llamadas» is on (user's decision, 30/11/2026).
             threading.Thread(target=modules.gated, args=("llamadas", database_now, lambda own: calls_rules.run(own, settings.data_dir, calls_transport_now), stop), daemon=True).start()
+            threading.Thread(target=modules.gated, args=("llamadas", database_now, lambda own: calls_turn.worker(own, calls_turn.Deps(settings.data_dir, embedder, cache, secrets, engines, call_proposals)), stop), daemon=True).start()
+            threading.Thread(target=modules.gated, args=("llamadas", database_now, lambda own: calls_sync.run(own, settings.data_dir, calls_transport_now), stop), daemon=True).start()
             # Watson's voice: VoiceStudio opened in the background if it is closed (user's request, 16/11/2026).
             threading.Thread(target=tts.open_at_start, args=(database_now,), daemon=True).start()
         try:
@@ -263,7 +267,11 @@ def create_app(
     app.include_router(agentring_router(settings, secrets, supervisor))
     app.include_router(calls_settings_router(settings))
     app.include_router(summary_router(settings, time.time()))
-    app.include_router(assistant_router(settings, embedder, cache, secrets, engines))
+    app.include_router(assistant_router(settings, embedder, cache, secrets, engines, call_proposals))
+    call_deps = calls_turn.Deps(
+        settings.data_dir, embedder, cache, secrets,
+        engines, call_proposals)
+    app.include_router(calls_router(settings, call_deps))
     app.include_router(mail_router(settings, secrets))
     app.include_router(mail_send_router(settings, secrets, drafter))
     app.include_router(chat_router(settings, secrets, chat_summary_health))
