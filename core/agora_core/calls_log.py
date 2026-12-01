@@ -13,8 +13,9 @@ def record(connection: sqlite3.Connection, rule: str, kind: str, status: str, mo
 
 
 def sent_today(connection: sqlite3.Connection, day: datetime) -> int:
+    """Envíos de hoy de las reglas automáticas: lo que el usuario confirma a mano desde una tarjeta (regla «watson») no cuenta para el tope."""
     start = day.astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
-    row = connection.execute("SELECT COUNT(*) AS n FROM calls_log WHERE status = 'sent' AND at >= ?", (start.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),)).fetchone()
+    row = connection.execute("SELECT COUNT(*) AS n FROM calls_log WHERE status = 'sent' AND rule <> 'watson' AND at >= ?", (start.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),)).fetchone()
     return row["n"]
 
 

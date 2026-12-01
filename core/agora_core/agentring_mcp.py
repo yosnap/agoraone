@@ -27,16 +27,19 @@ def _read_lines(stream, lines: queue.Queue) -> None:
         lines.put(None)
 
 
-def _wait_for(lines: queue.Queue, ident: int, seconds: float) -> dict:
+ABANDONED = "Se dejó de esperar el resultado de la llamada: puede que siga en curso o que ya haya terminado."
+
+
+def _wait_for(lines: queue.Queue, ident: int, seconds: float, late: str = "agentring no respondió a tiempo.") -> dict:
     until = time.monotonic() + seconds
     while True:
         left = until - time.monotonic()
         if left <= 0:
-            raise calls_transport.TransportError("agentring no respondió a tiempo.")
+            raise calls_transport.TransportError(late)
         try:
             raw = lines.get(timeout=left)
         except queue.Empty:
-            raise calls_transport.TransportError("agentring no respondió a tiempo.") from None
+            raise calls_transport.TransportError(late) from None
         if raw is None:
             raise calls_transport.TransportError("agentring se cerró sin responder.")
         try:
@@ -57,8 +60,15 @@ def _send(process: subprocess.Popen, message: dict) -> None:
 
 def call_tool(target: Connection, data_dir: Path, name: str, arguments: dict, seconds: float = CALL_SECONDS) -> dict:
     """Llama a la herramienta `name` de `agentring mcp` y devuelve su resultado (dict). Una sola a la vez."""
-    from . import agentring_process  # perezoso: ese módulo importa agentring_transport
+    from . import agentring_process, modules  # perezoso: agentring_process importa agentring_transport
+    from .db import DB_NAME, connect
 
+    connection = connect(data_dir / DB_NAME)
+    try:
+        if not modules.state(connection)["llamadas"]:
+            raise calls_transport.TransportError("El módulo Llamadas está apagado.")
+    finally:
+        connection.close()
     if not _LOCK.acquire(blocking=False):
         raise calls_transport.Busy(calls_transport.BUSY_MESSAGE)
     process = None
@@ -75,7 +85,7 @@ def call_tool(target: Connection, data_dir: Path, name: str, arguments: dict, se
         _wait_for(lines, 1, HANDSHAKE_SECONDS)
         _send(process, {"jsonrpc": "2.0", "method": "notifications/initialized"})
         _send(process, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": arguments}})
-        answer = _wait_for(lines, 2, seconds)
+        answer = _wait_for(lines, 2, seconds, ABANDONED)
         if isinstance(answer.get("error"), dict):
             raise calls_transport.TransportError("agentring no pudo hacer la llamada.")
         result = answer.get("result")

@@ -41,7 +41,7 @@ def probe(target: Connection) -> dict:
 
 
 MESSAGE_LIMIT = 4000
-CALL_PATH = "/v1/messages"
+MESSAGE_PATH = "/v1/messages"
 
 
 def _id_of(answer: dict, *keys: str) -> str | None:
@@ -63,19 +63,21 @@ class AgentringTransport:
         return status(self.target)
 
     def send_message(self, text: str) -> calls_transport.SendResult:
+        # Sin móviles emparejados el relé acepta el mensaje igualmente: se comprueba antes para no decir «Enviado» en falso.
+        if self.status().devices == 0:
+            raise calls_transport.NoDevices(calls_transport.NO_DEVICES_MESSAGE)
         with web_api.session(SPEC, 30) as (client, deadline):
-            code, _, raw = web_api.exchange(SPEC, self.target, "POST", CALL_PATH, None, {"text": text[:MESSAGE_LIMIT]}, client, deadline,
+            code, _, raw = web_api.exchange(SPEC, self.target, "POST", MESSAGE_PATH, None, {"text": text[:MESSAGE_LIMIT]}, client, deadline,
                                             web_api.MAX_BYTES, "application/json", 30)
         body = raw.decode("utf-8", errors="replace")
-        if code == 409:
-            raise calls_transport.Busy(calls_transport.BUSY_MESSAGE)
-        if code in (400, 404, 409, 422) and "no_devices" in body:
+        # POST /v1/messages responde 201 con `msg_id`; 409 y no_devices son de /v1/calls, no de aquí.
+        if code in (400, 404, 422) and "no_devices" in body:
             raise calls_transport.NoDevices(calls_transport.NO_DEVICES_MESSAGE)
         try:
             web_api.refuse(SPEC, code, body, self.target.key)
         except WebApiError as error:
             raise calls_transport.TransportError(str(error)) from None
-        return calls_transport.SendResult(_id_of(web_api.json_object(SPEC, body), "message_id", "id"))
+        return calls_transport.SendResult(_id_of(web_api.json_object(SPEC, body), "msg_id", "message_id", "id"))
 
     def call(self, reason: str, context: str) -> calls_transport.CallResult:
         from . import agentring_mcp
@@ -84,7 +86,8 @@ class AgentringTransport:
         text = " ".join(part.get("text", "") for part in result.get("content", []) if isinstance(part, dict) and isinstance(part.get("text"), str))
         if "no_devices" in text:
             raise calls_transport.NoDevices(calls_transport.NO_DEVICES_MESSAGE)
-        if "busy" in text.lower() and result.get("isError"):
+        lowered = text.lower()
+        if result.get("isError") and ("busy" in lowered or "already on a call" in lowered):
             raise calls_transport.Busy(calls_transport.BUSY_MESSAGE)
         if result.get("isError"):
             raise calls_transport.TransportError("agentring no pudo hacer la llamada.")

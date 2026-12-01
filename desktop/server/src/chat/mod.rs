@@ -190,6 +190,25 @@ fn valid_session(id: &str) -> bool {
 /// Approval requests awaiting the user's answer, per Hermes session.
 static PENDING: LazyLock<Mutex<HashMap<String, HashSet<String>>>> = LazyLock::new(Mutex::default);
 
+/// Where the total of pending approvals is told to the core (only a count, never the tool or its text), so the phone
+/// notice rule can tell that Hermes is waiting for the user. Set once at start when there is a core.
+static REPORTER: std::sync::OnceLock<(reqwest::Client, crate::core::CoreLink)> = std::sync::OnceLock::new();
+
+pub fn set_reporter(http: reqwest::Client, link: crate::core::CoreLink) {
+    let _ = REPORTER.set((http, link));
+}
+
+/// Tells the core how many approvals are pending now (best effort: a lost report is corrected by the next change).
+fn report_pending() {
+    let Some((http, link)) = REPORTER.get() else { return };
+    let count: usize = PENDING.lock().unwrap().values().map(HashSet::len).sum();
+    let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+    let (http, link) = (http.clone(), link.clone());
+    handle.spawn(async move {
+        let _ = crate::core::core_request(&http, &link, "/internal/hermes/pending", Some(&json!({ "count": count }))).await;
+    });
+}
+
 /// A profile's own agent (model, tools, MCP, memory), as its Telegram bot does. `app` is where AgoraOne
 /// keeps its private data, which the profile's file tools may never read.
 pub fn agent_adapter(location: HermesLocation, app: PathBuf) -> Adapter {
@@ -224,10 +243,15 @@ pub fn agent_adapter(location: HermesLocation, app: PathBuf) -> Adapter {
                     if let (Some(kind), Some(request)) = (event.get("type").and_then(Value::as_str), event.get("requestId").and_then(Value::as_str))
                         && let Some(set) = PENDING.lock().unwrap().get_mut(&tracked)
                     {
-                        if kind == "approval" {
-                            set.insert(request.to_string());
+                        let changed = if kind == "approval" {
+                            set.insert(request.to_string())
                         } else if kind == "approval-settled" {
-                            set.remove(request);
+                            set.remove(request)
+                        } else {
+                            false
+                        };
+                        if changed {
+                            report_pending();
                         }
                     }
                     outer(event);
@@ -239,7 +263,10 @@ pub fn agent_adapter(location: HermesLocation, app: PathBuf) -> Adapter {
             }
             let spawn = Spawn { python: location.python.clone(), source: AGENT_BRIDGE.into(), home: profile_home, env };
             let result = worker::request(&format!("agent:{session}"), &spawn, &payload, forward, Duration::from_secs(15 * 60)).await;
-            PENDING.lock().unwrap().remove(&session);
+            let had_pending = PENDING.lock().unwrap().remove(&session).is_some_and(|set| !set.is_empty());
+            if had_pending {
+                report_pending();
+            }
             reply_of(&result?)
         })
     })
@@ -253,6 +280,9 @@ pub async fn cancel_turn(session: &str) -> bool {
 /// Passes the user's answer to a pending approval of this conversation; false if it is not pending.
 pub async fn answer_approval(session: &str, request: &str, choice: &str) -> bool {
     let removed = PENDING.lock().unwrap().get_mut(session).is_some_and(|set| set.remove(request));
+    if removed {
+        report_pending();
+    }
     removed && worker::send(&format!("agent:{session}"), &json!({ "type": "approval", "requestId": request, "choice": choice })).await
 }
 

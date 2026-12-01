@@ -41,6 +41,7 @@ export function CallsSettingsCard() {
     const cap = Number(form.cap);
     if (!Number.isInteger(cap) || cap < 1 || cap > 50) { setError('El tope diario va de 1 a 50 avisos.'); return; }
     if (![form.quietFrom, form.quietTo, form.hour].every(value => HOUR.test(value))) { setError('Las horas van como HH:MM.'); return; }
+    if (form.quietFrom === form.quietTo) { setError('El silencio no puede empezar y acabar a la misma hora: pon horas distintas.'); return; }
     void save({ cap, quietFrom: form.quietFrom, quietTo: form.quietTo, daily: { hour: form.hour } }, 'Ajuste de Llamadas guardado.');
   };
   if (!state || !form) return <article className="card"><h2>Llamadas</h2>{error ? <LoadError message={error} onRetry={load}/> : <Loading label="Leyendo el ajuste de Llamadas"/>}</article>;

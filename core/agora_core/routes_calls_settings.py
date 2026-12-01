@@ -12,7 +12,7 @@ from typing import Literal
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from . import calls_log, calls_rules, modules
 from .db import DB_NAME, connect
@@ -52,6 +52,12 @@ class SettingsIn(BaseModel):
         if value is not None and not HOUR.fullmatch(value):
             raise ValueError("La hora va como HH:MM.")
         return value
+
+    @model_validator(mode="after")
+    def distinct_quiet_hours(self):
+        if self.quietFrom is not None and self.quietFrom == self.quietTo:
+            raise ValueError("El silencio no puede empezar y acabar a la misma hora.")
+        return self
 
 
 def calls_settings_router(settings: Settings) -> APIRouter:

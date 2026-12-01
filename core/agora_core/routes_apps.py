@@ -6,9 +6,9 @@ from contextlib import contextmanager
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from . import apps
+from . import apps, calls_pending
 from .db import DB_NAME, connect, transaction
 from .settings import Settings
 
@@ -26,6 +26,10 @@ WAKE_STATES = {"off", "starting", "listening", "no_speech_permission", "no_mic_p
 
 class WakeState(BaseModel):
     state: str
+
+
+class PendingCount(BaseModel):
+    count: int = Field(ge=0, le=1000)
 
 
 class Open(BaseModel):
@@ -81,6 +85,11 @@ def apps_router(settings: Settings) -> APIRouter:
             return JSONResponse({"error": "Estado desconocido."}, status_code=400)
         listener["state"] = body.state
         return {"state": body.state}
+
+    @router.post("/internal/hermes/pending")  # solo el servidor de escritorio: cuántas herramientas esperan «Permitir»
+    async def hermes_pending(body: PendingCount):
+        calls_pending.set_hermes(body.count)
+        return {"count": body.count}
 
     @router.get("/wake/settings")
     async def wake_settings():

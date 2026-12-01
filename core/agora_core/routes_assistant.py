@@ -407,7 +407,8 @@ def assistant_router(
         except mail_cleanup.CleanupError as error:
             return JSONResponse({"error": str(error)}, status_code=422)
 
-    from . import agentring_transport, calls_confirm
+    from . import agentring_transport, calls_confirm, calls_pending
+    calls_pending.bind_proposals(proposals)
     calls_confirm.register(router, proposals, owner_of, pending_proposal, database,
                            lambda connection: agentring_transport.transport_of(connection, secrets, settings.data_dir))
 
