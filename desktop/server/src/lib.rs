@@ -93,6 +93,9 @@ impl AppState {
         let library = library::PrivateLibrary::new(config.data.join("library"));
         let conversations = chat::store::Conversations::new(config.data.join("conversations"));
         let luma = chat::luma_adapter(config.hermes.clone(), config.data.clone());
+        if let Some(link) = &core {
+            chat::set_reporter(http.clone(), link.clone());
+        }
         let agent = chat::agent_adapter(config.hermes.clone(), chat::app_dir(&config.data));
         Arc::new(Self {
             config,

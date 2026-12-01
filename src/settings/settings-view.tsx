@@ -6,6 +6,7 @@ import { MailSettingsCard } from './settings-mail';
 import { MailRulesCard } from './settings-mail-rules';
 import { WhatsAppSettingsCard } from './settings-whatsapp';
 import { JevSettingsCard } from './settings-jev';
+import { CallsSettingsCard } from './settings-llamadas';
 import { FiscalSettingsCard } from './settings-fiscal';
 import { AppearanceCard } from './settings-appearance';
 import { QontoSettingsCard } from './settings-qonto';
@@ -35,6 +36,7 @@ const tabs: Tab[] = [
   { id: 'correo', label: 'Correo', cards: () => <><MailSettingsCard/><MailRulesCard/></> },
   { id: 'whatsapp', label: 'WhatsApp', cards: () => <WhatsAppSettingsCard/> },
   { id: 'jev', label: 'Jev', cards: () => <JevSettingsCard/> },
+  { id: 'llamadas', label: 'Llamadas', cards: () => <CallsSettingsCard/> },
   { id: 'agenda', label: 'Agenda y avisos', cards: () => <><CalendarsSettingsCard/><AlertsSettingsCard/></> },
   { id: 'fiscal', label: 'Fiscal', cards: () => <><FiscalSettingsCard/><QontoSettingsCard/></> },
   { id: 'trabajos', label: 'Trabajos', cards: () => <JobsSettingsCard/> },

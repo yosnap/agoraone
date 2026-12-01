@@ -65,7 +65,7 @@ def _call_alerts(found_calls: list[dict], names: dict[str, str], now: datetime, 
 
 
 def collect(connection: sqlite3.Connection, now: datetime | None = None, store=None, call_reader=calls.read_calls,
-            contacts=None, audience: str = "owner", respect: bool = True) -> dict:
+            contacts=None, audience: str = "owner", respect: bool = True, phone: bool = False) -> dict:
     """What deserves a reminder now, plus what could not be read. Each source fails on its own. For an
     external audience (Watson's model) calls come only if marked normal, and calendars and mail only their
     normal part. `respect=False` (Watson's summary) ignores the notification switches and the summary's hour."""
@@ -134,7 +134,7 @@ def collect(connection: sqlite3.Connection, now: datetime | None = None, store=N
     if wants("summary") and (not respect or start <= minute < max(MORNING_UNTIL, start + 180)):
         parts = [f"{len(day['events'])} en la agenda" + (f" ({_plural(len(day['overlaps']), 'solape')})" if day["overlaps"] else ""),
                  _plural(len(day["reminders"]), "recordatorio"), f"{len(pending)} en la Bandeja"]
-        if calls_shown and wants("missedCalls") and calls_problem is None:
+        if calls_shown and wants("missedCalls") and calls_problem is None and not phone:  # al móvil nunca sale el historial de llamadas
             parts.append(f"{_plural(len(missed), 'llamada')} sin devolver")
         morning = {"key": f"morning:{now.date().isoformat()}", "kind": "summary", "title": "Tu día en AgoraOne", "body": " · ".join(parts) + ".",
                    "at": now.date().isoformat()}

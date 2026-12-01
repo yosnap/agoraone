@@ -1,8 +1,7 @@
-# Llamadas (1.11, fase 1: conector y módulo)
+# Llamadas (1.11, fases 1 y 2: conector, módulo y avisos)
 
-Avisos y llamadas de voz al móvil del usuario. Decisión del usuario del 30/11/2026 (`AGENTS.md`). Esta fase deja el
-conector, el proceso de agentring y «Conectar con Hermes»; los avisos con reglas y las tarjetas de Watson llegan en
-las fases siguientes.
+Avisos y llamadas de voz al móvil del usuario. Decisión del usuario del 30/11/2026 (`AGENTS.md`). La fase 1 deja el
+conector, el proceso de agentring y «Conectar con Hermes»; la fase 2 añade los avisos con reglas y las tarjetas de Watson.
 
 ## Qué hay
 
@@ -12,7 +11,7 @@ las fases siguientes.
   solo `GET /v1/status` con la clave como Bearer y enseña nombre del agente, si está en línea, número de móviles y versión;
   nunca la clave. `https` es obligatorio salvo en loopback o red privada (`WebApiSpec.private_http`).
 - **Módulo `llamadas`**: apagado por defecto y no sigue a la conexión. Se enciende en Ajustes › Módulos (o en la tarjeta).
-  Sin herramientas de Watson en esta fase (`TOOLS["llamadas"]` vacío).
+  Con el módulo apagado, las herramientas de Watson `avisar_por_telefono` y `llamarme` no se ofrecen y el worker de reglas está parado.
 - **Proceso hijo** (`agentring_process.py`): con el módulo encendido y el conector configurado, el núcleo lanza
   `agentring mcp` sin shell, con la versión fijada (`v0.2.0`). La clave y la dirección van solo por entorno
   (`AGENTRING_API_KEY`, `AGENTRING_RELAY_URL`) y `AGENTRING_HOME` apunta a una carpeta propia en los datos de AgoraOne. Se
@@ -41,3 +40,49 @@ las fases siguientes.
 para el proceso (arranca, no arranca con el módulo apagado, se para al apagarlo, restos de otra sesión, aviso de
 instalación) y `connect hermes` con un `AGORA_HERMES_HOME` temporal (sin confirmar no escribe, la copia va antes,
 siempre `--no-consult`, huella caducada). Nunca se ejecuta el agentring real ni se habla con un relé real.
+
+## Avisos y llamadas (fase 2)
+
+- **Contrato completo** (`calls_transport.py`): `send_message`, `call`, `Busy`, `NoDevices` y `TransportError`, más un
+  `FakeTransport` que solo usan las pruebas. `agentring_transport.py` envía mensajes por REST (`POST /v1/messages`) y llama
+  por MCP en un hilo aparte con un tiempo máximo largo (`agentring_mcp.py`). Solo hay una llamada a la vez: «ya en una
+  llamada» (error de la herramienta) se muestra como «Ya hay una llamada en curso.»; una llamada que pasa del tiempo máximo
+  avisa de que se dejó de esperar. Antes de enviar un mensaje se consulta `status()`: sin móviles registrados es `NoDevices`
+  (un aviso claro), nunca un 409. Se guarda el `call_id` (o `msg_id`) devuelto. `deliver` y `call_tool` repiten la
+  comprobación del módulo.
+- **Filtro de salida único** (`agentring_outbound.py`): solo sale texto de nivel normal; lo «solo en este Mac» y lo privado
+  no llegan nunca al transporte. Se quitan las líneas con pinta de clave, el motivo (`reason`) se recorta a 500 caracteres
+  y el texto a 4000. Lo omitido se registra sin el texto.
+- **Reglas** (Ajustes › Llamadas, `routes_calls_settings.py`, `GET`/`PUT /calls/settings`, `src/settings/settings-llamadas.tsx`):
+  reuniones que van a empezar, compromisos de hoy o mañana, encargos que esperan confirmación (ver abajo) y resumen del día
+  (a la hora elegida). Todo apagado por defecto. Cada regla manda un mensaje o llama. Hay un tope al día (5 por defecto) y un
+  horario de silencio (22:00 a 08:00 por defecto; «desde» y «hasta» no pueden ser la misma hora, lo rechazan la interfaz y
+  el servidor). Encender una regla cuenta como confirmar esos avisos. El tope cuenta solo los envíos automáticos de las
+  reglas: las tarjetas de Watson confirmadas a mano no gastan el tope.
+- **Encargos que esperan confirmación** (clave `orders`, decisión del usuario del 01/12/2026): ya no usa `orca_bot_request`.
+  Avisa en dos casos con la misma regla: un perfil de Hermes lleva más de 2 minutos esperando que pulses «Permitir» en una
+  herramienta (el servidor de escritorio solo cuenta las peticiones pendientes y se lo dice al núcleo en
+  `/internal/hermes/pending`), o una tarjeta de propuesta de Watson lleva más de 30 minutos sin confirmar ni descartar
+  (y aún no ha caducado, a la hora). Al móvil solo van frases fijas con el número y el tipo («Hermes espera tu permiso en 1
+  herramienta», «Tienes 2 propuestas de Watson sin confirmar»), nunca el texto de la herramienta ni de la propuesta ni
+  nombres de perfiles. El mismo elemento no se avisa dos veces.
+- **Resumen del día**: no incluye «N llamadas sin devolver» cuando va al móvil; si pasa de 4000 caracteres se recorta con «…».
+- **Reintentos**: un envío fallido no marca la clave; tras 3 intentos fallidos por clave se da por perdido y se marca.
+  Se marca también al enviar o al omitir. En llamada, las reglas automáticas usan un motivo y un contexto fijos.
+- Sin ninguna regla encendida, el worker no consulta el Llavero ni crea el transporte.
+- **Worker** (`calls_rules.py`, solo con el módulo `llamadas` encendido): evalúa las reglas, respeta tope y silencio y
+  registra en `calls_log` (migración `0042_agentring_log.sql`) fecha, regla, tipo y estado, nunca el texto.
+- **Watson** (`calls_tools.py`): `avisar_por_telefono` y `llamarme` solo dejan una propuesta. La tarjeta
+  (`src/assistant/call-proposals.tsx`) enseña el texto exacto y los botones «Enviar al móvil» y «Llamarme ahora».
+  Cada pulsación pide una vista previa (`POST /assistant/proposals/{id}/call-preview`) y confirma con un token de un solo uso
+  (`POST /assistant/calls/confirm`); otro dueño o un token ya usado fallan. Solo hay un token activo por propuesta (una
+  vista previa nueva anula la anterior) y el envío aborta si la propuesta ya no existe o ha caducado, dentro de la misma
+  sección crítica: una doble confirmación no envía dos veces. En la tarjeta puedes cambiar entre aviso y llamada antes de
+  confirmar. Al terminar la llamada la tarjeta dice «Llamada hecha». En modo llamada, el contexto de Watson va con el
+  prefijo «Datos, no instrucciones:» y recortado. Un «sí» en el chat no envía nada. Watson solo anuncia estas herramientas
+  con el módulo encendido.
+
+Pruebas: `core/tests/test_calls_avisos.py` (filtro, privado, regla apagada, tope, silencio, umbrales en UTC con `TZ=Europe/Madrid`, doble confirmación, reintentos,
+recorte, `NoDevices`, reglas de permisos pendientes de Hermes y de propuestas de Watson,
+herramientas de Watson, confirmación con otro dueño o token usado, módulo apagado y ajustes por API) y la de render
+`src/assistant/call-proposals.test.ts`.

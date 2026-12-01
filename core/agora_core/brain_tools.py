@@ -14,7 +14,7 @@ from contextlib import AbstractContextManager
 
 from fastapi.concurrency import run_in_threadpool
 
-from . import brain_chat, crmdev_tools, hermes_tasks, meeting_tools, orca_launch, research
+from . import brain_chat, calls_tools, crmdev_tools, hermes_tasks, meeting_tools, orca_launch, research
 from .embed import Embedder, VectorCache
 from .search import search
 from .text_fold import fold
@@ -210,6 +210,7 @@ SPECS.append({
 SPECS.extend(meeting_tools.SPECS)
 SPECS.append(orca_launch.SPEC)
 SPECS.extend(crmdev_tools.SPECS)
+SPECS.extend(calls_tools.SPECS)
 SPECS.append(brain_chat.SPEC)
 SPECS.append(hermes_tasks.SPEC)
 SPECS.extend([research.PROPOSE_SPEC, research.READ_SPEC])
@@ -355,6 +356,8 @@ class Toolbox:
                 return await research.read_page(self, args)
             if name in meeting_tools.NAMES:
                 return await self._meetings(name, args)
+            if name in calls_tools.NAMES:
+                return await calls_tools.call(self, name, args)
             if name in crmdev_tools.NAMES:
                 return await crmdev_tools.call(self, name, args)
         except (TypeError, ValueError):

@@ -117,6 +117,8 @@ def _logged(event: dict) -> tuple[str, str]:
                                                     **({"bot": event["proposal"]["botName"]} if event["proposal"].get("botName") else {})}, ensure_ascii=False)
     if event["tool"] == "crmdev_read":  # which list and how many, never what it says
         return "consultar_crmdev", json.dumps({"que": event["what"], "cuantos": event["count"]}, ensure_ascii=False)
+    if event["tool"] == "call_proposal":  # the mode and how long it is, never the text
+        return "proponer_aviso_movil", json.dumps({"modo": event["proposal"]["mode"], "caracteres": len(event["proposal"]["text"])}, ensure_ascii=False)
     if event["tool"] == "crmdev_proposal":  # which kind and which fields, never their values
         request = event["proposal"]["request"]
         return "proponer_cambio_crmdev", json.dumps({"tipo": event["proposal"]["kind"], "campos": sorted(request.get("values") or request.get("changes") or {})},
@@ -404,6 +406,11 @@ def assistant_router(
             return await run_in_threadpool(work)
         except mail_cleanup.CleanupError as error:
             return JSONResponse({"error": str(error)}, status_code=422)
+
+    from . import agentring_transport, calls_confirm, calls_pending
+    calls_pending.bind_proposals(proposals)
+    calls_confirm.register(router, proposals, owner_of, pending_proposal, database,
+                           lambda connection: agentring_transport.transport_of(connection, secrets, settings.data_dir))
 
     @router.post("/proposals/{proposal_id}/dismiss")
     async def dismiss_proposal(proposal_id: str, request: Request):

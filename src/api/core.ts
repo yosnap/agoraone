@@ -123,6 +123,7 @@ export type AssistantEvent =
   | { kind: 'tool'; tool: 'meetings'; query: string; count: number }
   | { kind: 'tool'; tool: 'issue_proposal'; id: string; issue: ProposedIssue }
   | { kind: 'tool'; tool: 'orca_proposal'; proposal: OrcaProposal }
+  | { kind: 'tool'; tool: 'call_proposal'; id: string; proposal: CallProposal }
   | { kind: 'tool'; tool: 'crmdev_proposal'; proposal: import('../assistant/crmdev-proposals').CrmdevProposal }
   | { kind: 'tool'; tool: 'crmdev_read'; what: 'tareas' | 'tickets'; count: number }
   | { kind: 'tool'; tool: 'hermes_proposal'; proposal: HermesProposal }
@@ -255,6 +256,19 @@ export type JevSettingsIn = Partial<{ model: string; monthlyUsd: number; thresho
 export const getJevSettings = () => core<JevSettings>('/jev/settings');
 export const putJevSettings = (changes: JevSettingsIn) => core<JevSettings>('/jev/settings', changes, 'PUT');
 export const putJevKey = (key: string | null) => core<JevSettings>('/jev/key', { key }, 'PUT');
+
+export type CallMode = 'message' | 'call';
+export type CallRuleName = 'meetings' | 'commitments' | 'orders' | 'daily';
+export type CallRule = { on: boolean; mode: CallMode; hour?: string };
+export type CallLogRow = { at: string; rule: string; kind: string; status: string; motive: string | null };
+export type CallsSettings = Record<CallRuleName, CallRule> & { cap: number; quietFrom: string; quietTo: string; labels: Record<CallRuleName, string>; log: CallLogRow[] };
+export type CallsSettingsIn = Partial<{ [name in CallRuleName]: Partial<CallRule> } & { cap: number; quietFrom: string; quietTo: string }>;
+export const getCallsSettings = () => core<CallsSettings>('/calls/settings');
+export const putCallsSettings = (changes: CallsSettingsIn) => core<CallsSettings>('/calls/settings', changes, 'PUT');
+/** A notice or call Watson proposed for the user's phone: the exact text, nothing sent until a button is pressed. */
+export type CallProposal = { mode: CallMode; text: string; reason: string };
+export const previewCallProposal = (id: string, mode: CallMode) => core<{ token: string; mode: CallMode; text: string }>(`/assistant/proposals/${encodeURIComponent(id)}/call-preview`, { mode });
+export const confirmCall = (token: string) => core<{ status?: string; message?: string }>('/assistant/calls/confirm', { token });
 export const testJev = () => core<{ models: string[] }>('/jev/test', {});
 
 /** A classified conversation, without the text of its messages; a private one carries no participant. */
