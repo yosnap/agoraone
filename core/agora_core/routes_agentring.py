@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from . import agentring_gemini, agentring_hermes, modules, web_api
 from .agentring_process import Supervisor
+from .agentring_serve import ServeSupervisor
 from .agentring_transport import SPEC
 from .db import DB_NAME, connect
 from .settings import Settings
@@ -17,7 +18,7 @@ MAX_BODY = 1024
 OFF = "El módulo Llamadas está apagado: enciéndelo en Ajustes para conectar con Hermes."
 
 
-def agentring_router(settings: Settings, secrets, supervisor: Supervisor) -> APIRouter:
+def agentring_router(settings: Settings, secrets, supervisor: Supervisor, serve: ServeSupervisor | None = None) -> APIRouter:
     router = APIRouter(prefix="/agentring")
 
     def target():
@@ -51,6 +52,33 @@ def agentring_router(settings: Settings, secrets, supervisor: Supervisor) -> API
 
     def failure(error: agentring_hermes.HermesConnectError) -> JSONResponse:
         return JSONResponse({"error": str(error)}, status_code=error.status)
+
+    @router.get("/receive")
+    async def receive_status():
+        if serve is None:
+            return JSONResponse({"error": "No disponible."}, status_code=404)
+        return await run_in_threadpool(lambda: {**serve.status(), "module_on": module_on()})
+
+    @router.put("/receive")
+    async def receive_set(request: Request):
+        if serve is None:
+            return JSONResponse({"error": "No disponible."}, status_code=404)
+        body = await body_of(request)
+        on = body.get("enabled")
+        if not isinstance(on, bool):
+            return JSONResponse({"error": "Falta «enabled»."}, status_code=400)
+
+        def apply():
+            if on and not module_on():
+                return JSONResponse({"error": "El módulo Llamadas está apagado: enciéndelo en Ajustes."}, status_code=409)
+            if on:
+                blocker = serve.blocker()
+                if blocker:
+                    return JSONResponse({"error": blocker}, status_code=409)
+            serve.set_enabled(on)
+            return {**serve.status(), "module_on": module_on()}
+
+        return await run_in_threadpool(apply)
 
     @router.get("/status")
     async def status():

@@ -65,6 +65,15 @@ export const getAgentringStatus = () => core<AgentringStatus>('/agentring/status
 export const getAgentringGemini = () => core<{ saved: boolean }>('/agentring/gemini');
 export const putAgentringGemini = (key: string) => core<{ saved: boolean }>('/agentring/gemini', { key }, 'PUT');
 export const deleteAgentringGemini = () => core<{ saved: boolean }>('/agentring/gemini', undefined, 'DELETE');
+/** «Recibir llamadas»: the child `agentring serve --ai`. Only time, duration and how each incoming call ended are kept, never what was said. */
+export type ReceiveState = 'stopped' | 'starting' | 'connected' | 'error';
+export type IncomingCall = { callId: string; endedAt: string; durationSeconds: number; endReason: string };
+export type ReceiveStatus = {
+  enabled: boolean; state: ReceiveState; running: boolean; canEnable: boolean; message: string | null; otherServe: boolean;
+  calls: IncomingCall[]; install: string; module_on?: boolean;
+};
+export const getAgentringReceive = () => core<ReceiveStatus>('/agentring/receive');
+export const setAgentringReceive = (enabled: boolean) => core<ReceiveStatus>('/agentring/receive', { enabled }, 'PUT');
 export const previewHermesConnect = () => core<HermesPreview>('/agentring/hermes/preview', {}, 'POST');
 export const confirmHermesConnect = (digest: string) => core<{ done: boolean; backup: string | null }>('/agentring/hermes/connect', { confirm: true, digest }, 'POST');
 
@@ -272,12 +281,14 @@ export const putCallsSettings = (changes: CallsSettingsIn) => core<CallsSettings
 /** A notice or call Watson proposed for the user's phone: the exact text, nothing sent until a button is pressed. */
 export type CallProposal = { mode: CallMode; text: string; reason: string };
 export const previewCallProposal = (id: string, mode: CallMode) => core<{ token: string; mode: CallMode; text: string }>(`/assistant/proposals/${encodeURIComponent(id)}/call-preview`, { mode });
+/** Turns the voice's «call me back» proposal of the Bandeja into a card with preview (nothing is sent or called yet). */
+export const callbackProposal = (eventId: number) => core<{ proposalId: string; text: string }>(`/calls/summaries/${eventId}/callback-proposal`, {});
 export const confirmCall = (token: string) => core<{ status?: string; message?: string }>('/assistant/calls/confirm', { token });
 export const testJev = () => core<{ models: string[] }>('/jev/test', {});
 
 /** A call's entry in the Bandeja (a missed, declined or ended call). Its text is data; no entry triggers anything. */
 export type CallSummary = {
-  id: number; kind: 'missed' | 'declined' | 'ended' | 'message'; callId: string | null; at: string; reason: string | null; text: string | null;
+  id: number; kind: 'missed' | 'declined' | 'ended' | 'message' | 'callback'; callId: string | null; at: string; reason: string | null; text: string | null;
   state: InboxState; rule: string | null; turnState: 'pending' | 'manual' | 'running' | 'done' | null;
   canReview: boolean; reviewing: boolean; conversationId: number | null; waiting: boolean;
 };
