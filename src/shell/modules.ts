@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { getModules, putModules, type ModuleName, type ModulesState } from '../api/core';
+import { sessionReady } from '../api/client';
 import { checkConnectorWindow, closeConnectorWindow } from '../api/connector-window';
 
 /** Which modules are on, shared by the whole screen (1.6). Until read, everything counts as on. */
@@ -18,11 +19,14 @@ const snapshot = () => on;
 export function useModules() {
   if (!asked) {
     asked = true;
-    // Unreadable: everything stays on and the screens stop waiting (with nothing said about owners).
-    void getModules().then(publish).catch(() => { read = true; on = { ...on }; listeners.forEach(listener => listener()); });
+    // After the session (its CSRF token) is ready: read before it, `/api/core` answers 403. Unreadable: everything
+    // stays on and the screens stop waiting (with nothing said about owners).
+    void loadModules().then(publish).catch(() => { read = true; on = { ...on }; listeners.forEach(listener => listener()); });
   }
   return useSyncExternalStore(cb => { listeners.add(cb); return () => { listeners.delete(cb); }; }, snapshot, snapshot);
 }
+/** The first read of the modules, once the session has its CSRF token. */
+export const loadModules = (ready: Promise<void> = sessionReady, read = getModules) => ready.then(read);
 /** Reads the modules again: saving a connection may turn on the modules that follow it. */
 export const refreshModules = () => getModules().then(publish);
 export const moduleOn = (state: Partial<Record<ModuleName, boolean>>, name: ModuleName) => state[name] !== false;
