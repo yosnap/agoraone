@@ -17,7 +17,7 @@ from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from . import __version__, app_log
+from . import __version__, app_log, http_errors
 from .backup import clean_leftovers, create_backup, ensure_daily, list_backups, prune
 from .db import DB_NAME, connect, migrate
 from .embed import DEFAULT_MODEL, DEFAULT_URL, Embedder, OllamaEmbedder, VectorCache
@@ -218,6 +218,8 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
+
+    http_errors.install(app, log, route_of)
 
     @app.get("/health")
     async def health():
