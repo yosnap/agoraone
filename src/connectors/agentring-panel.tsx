@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { confirmHermesConnect, getAgentringStatus, previewHermesConnect, type AgentringStatus, type HermesPreview } from '../api/core';
 import { ActionButton } from '../ui/action-button';
+import { GeminiKey } from './agentring-gemini';
 import type { ExtraProps } from './connector-extras';
 
 type Probe = { agentName: string | null; agentOnline: boolean; deviceCount: number; version: string | null };
@@ -43,6 +44,7 @@ export function AgentringPanel({ tested }: ExtraProps) {
       {status.message && <p className="muted">{status.message}</p>}
       {!status.installed && <p><code>{status.install}</code></p>}
     </div>}
+    <GeminiKey/>
     <h4>Conectar con Hermes</h4>
     <p className="muted">Ejecuta <code>agentring connect hermes</code> sin consulta. Antes ves qué cambia; solo si confirmas, AgoraOne guarda una copia de lo que existe
       en <code>profile-backups</code> y después hace el cambio. Nunca toca <code>~/.hermes/hermes-agent</code>.</p>

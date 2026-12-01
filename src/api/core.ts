@@ -61,6 +61,10 @@ export const getBrainMcpSetup = () => core<BrainMcpSetup>('/brain-mcp');
 export type AgentringStatus = { installed: boolean; running: boolean; pid: number | null; message: string | null; install: string; module_on: boolean };
 export type HermesPreview = { changes: unknown; digest: string; hermesHome: string; willBackUp: string[] };
 export const getAgentringStatus = () => core<AgentringStatus>('/agentring/status');
+/** The Gemini key of the voice calls lives only in the keychain: the core says whether it is saved, never what it is. */
+export const getAgentringGemini = () => core<{ saved: boolean }>('/agentring/gemini');
+export const putAgentringGemini = (key: string) => core<{ saved: boolean }>('/agentring/gemini', { key }, 'PUT');
+export const deleteAgentringGemini = () => core<{ saved: boolean }>('/agentring/gemini', undefined, 'DELETE');
 export const previewHermesConnect = () => core<HermesPreview>('/agentring/hermes/preview', {}, 'POST');
 export const confirmHermesConnect = (digest: string) => core<{ done: boolean; backup: string | null }>('/agentring/hermes/connect', { confirm: true, digest }, 'POST');
 

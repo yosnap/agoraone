@@ -39,15 +39,17 @@ def find_binary() -> str | None:
     return shutil.which(BINARY)
 
 
-def child_env(target: Connection, data_dir: Path) -> dict[str, str]:
+def child_env(target: Connection, data_dir: Path, gemini_key: str | None = None) -> dict[str, str]:
     """El entorno del hijo: solo lo imprescindible del núcleo más lo suyo; las demás claves del núcleo no pasan.
-    La clave de agentring solo viaja aquí."""
+    Las claves de agentring y de Gemini (esta solo si existe) solo viajan aquí."""
     home = agentring_home(data_dir)
     home.mkdir(parents=True, exist_ok=True)
     env = {name: os.environ[name] for name in _ENV_KEEP if name in os.environ}
     env["AGENTRING_RELAY_URL"] = target.url
     env["AGENTRING_API_KEY"] = target.key
     env["AGENTRING_HOME"] = str(home)
+    if gemini_key:
+        env["GEMINI_API_KEY"] = gemini_key
     return env
 
 

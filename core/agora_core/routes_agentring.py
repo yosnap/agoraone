@@ -7,7 +7,7 @@ from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from . import agentring_hermes, modules, web_api
+from . import agentring_gemini, agentring_hermes, modules, web_api
 from .agentring_process import Supervisor
 from .agentring_transport import SPEC
 from .db import DB_NAME, connect
@@ -58,6 +58,29 @@ def agentring_router(settings: Settings, secrets, supervisor: Supervisor) -> API
             return {**supervisor.status(), "module_on": module_on()}
 
         return await run_in_threadpool(answer)
+
+    @router.get("/gemini")
+    async def gemini_state():
+        return {"saved": await run_in_threadpool(lambda: agentring_gemini.read(secrets) is not None)}
+
+    @router.put("/gemini")
+    async def gemini_save(request: Request):
+        key = (await body_of(request)).get("key")
+        if not agentring_gemini.valid(key):
+            return JSONResponse({"error": "La clave de Gemini no tiene un formato válido."}, status_code=422)
+        try:
+            await run_in_threadpool(secrets.put, agentring_gemini.ACCOUNT, key)
+        except Exception:  # noqa: BLE001 - el Llavero no responde; nunca se guarda en claro
+            return JSONResponse({"error": web_api.NO_STORE}, status_code=503)
+        return {"saved": True}
+
+    @router.delete("/gemini")
+    async def gemini_forget():
+        try:
+            await run_in_threadpool(secrets.put, agentring_gemini.ACCOUNT, None)
+        except Exception:  # noqa: BLE001
+            return JSONResponse({"error": web_api.NO_STORE}, status_code=503)
+        return {"saved": False}
 
     @router.post("/hermes/preview")
     async def hermes_preview():
