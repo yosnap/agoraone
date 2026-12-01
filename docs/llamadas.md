@@ -119,3 +119,11 @@ La voz de las llamadas la genera Gemini Live de Google dentro de `agentring mcp`
 
 Pruebas: `core/tests/test_calls_resultado.py` (cursor y duplicados, Bandeja, turno solo con propuestas y una sola vez,
 nota sin claves, «Revisar la llamada» y aislamiento por dueño, módulo apagado).
+
+## Recibir llamadas (1.11.0-alpha.4)
+
+Con el interruptor «Recibir llamadas» de la tarjeta de agentring (apagado por defecto; necesita el conector y la clave de Gemini, y el módulo Llamadas encendido) el núcleo mantiene `agentring serve --ai` como proceso hijo, sin shell, con entorno mínimo y su propia carpeta `agentring-serve` dentro de los datos (separada de la de `agentring mcp` para no compartir su sqlite). Se para al apagar el interruptor o el módulo y al cerrar AgoraOne; tras pocos fallos seguidos queda en «error» hasta que se apague y se encienda.
+
+- La voz usa un MCP HTTP del núcleo solo en 127.0.0.1, con token por arranque, con cuatro herramientas: tres de lectura de las notas normales del cerebro (audiencia `external`) y `proponer_devolver_llamada`, que solo deja una propuesta en la Bandeja (tope por hora, sin líneas con pinta de clave). La llamada solo sale con «Llamarme ahora» o «Enviar al móvil» tras la vista previa, o por una regla activa.
+- De cada llamada entrante se guardan hora, duración y cómo terminó (tabla `calls_incoming`, leída del log del hijo; si el formato del log cambia, no se guarda nada y no falla). Nunca lo hablado.
+- Si el relé indica que otro `agentring serve` usa la misma clave, la tarjeta lo avisa.
