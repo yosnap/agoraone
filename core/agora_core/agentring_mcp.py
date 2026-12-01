@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import calls_transport
+from . import agentring_gemini, calls_transport
 from .web_api import Connection
 
 CALL_SECONDS = 600.0  # una llamada de voz dura minutos
@@ -58,7 +58,8 @@ def _send(process: subprocess.Popen, message: dict) -> None:
         raise calls_transport.TransportError("agentring se cerró sin responder.") from None
 
 
-def call_tool(target: Connection, data_dir: Path, name: str, arguments: dict, seconds: float = CALL_SECONDS) -> dict:
+def call_tool(target: Connection, data_dir: Path, name: str, arguments: dict, seconds: float = CALL_SECONDS,
+              gemini_key: str | None = None) -> dict:
     """Llama a la herramienta `name` de `agentring mcp` y devuelve su resultado (dict). Una sola a la vez."""
     from . import agentring_process, modules  # perezoso: agentring_process importa agentring_transport
     from .db import DB_NAME, connect
@@ -77,7 +78,7 @@ def call_tool(target: Connection, data_dir: Path, name: str, arguments: dict, se
         if not binary:
             raise calls_transport.TransportError(agentring_process.MISSING)
         process = subprocess.Popen([binary, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                   env=agentring_process.child_env(target, data_dir), start_new_session=not agentring_process.IS_WINDOWS)
+                                   env=agentring_process.child_env(target, data_dir, gemini_key), start_new_session=not agentring_process.IS_WINDOWS)
         lines: queue.Queue = queue.Queue()
         threading.Thread(target=_read_lines, args=(process.stdout, lines), daemon=True).start()
         _send(process, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -87,7 +88,8 @@ def call_tool(target: Connection, data_dir: Path, name: str, arguments: dict, se
         _send(process, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": arguments}})
         answer = _wait_for(lines, 2, seconds, ABANDONED)
         if isinstance(answer.get("error"), dict):
-            raise calls_transport.TransportError("agentring no pudo hacer la llamada.")
+            detail = answer["error"].get("message")
+            raise calls_transport.TransportError(agentring_gemini.explain(detail if isinstance(detail, str) else "", target.key, gemini_key))
         result = answer.get("result")
         return result if isinstance(result, dict) else {}
     finally:
