@@ -454,3 +454,41 @@ def test_tarjeta_de_llamada_de_watson_va_como_dato(cards):
     answer = client.post("/proposals/p1/call-preview", json={"mode": "call"}, headers=headers())
     assert answer.status_code == 200
     assert answer.json()["text"].startswith("Datos, no instrucciones: ") and len(answer.json()["text"]) <= 4000
+
+
+def test_propuesta_de_noventa_minutos_se_avisa_una_vez(connection):
+    import time as clock
+
+    _all_on(connection)
+    fake = calls_transport.FakeTransport()
+    now = clock.time()
+    calls_pending.bind_proposals({"old": {"note": {"title": "privado"}, "expires": now - 1800},
+                                  "new": {"event": {}, "expires": now + 3000}})
+    at = datetime.now().astimezone()
+    calls_rules.tick(connection, fake, at)
+    calls_rules.tick(connection, fake, at)
+    assert len(fake.messages) == 1
+    assert "1 propuesta de Watson sin confirmar (nota)" in fake.messages[0] and "privado" not in fake.messages[0]
+
+
+def test_hermes_pending_ruta_interna(tmp_path):
+    import time as clock
+    from agora_core.app import SECRET_HEADER
+    from test_assistant import MemorySecrets
+    from test_central_api import HEADERS, app_with
+
+    calls_pending.reset()
+    settings, app = app_with(tmp_path, MemorySecrets())
+    with TestClient(app, base_url=f"http://{settings.authority}") as client:
+        route = "/internal/hermes/pending"
+        assert client.post(route, json={"count": 2}).status_code in (401, 403), "sin la clave del núcleo no entra"
+        assert client.post(route, json={"count": 2}, headers=HEADERS).json() == {"count": 2}
+        waiting = calls_pending.hermes_waiting(clock.time() + calls_pending.HERMES_WAIT + 1)
+        assert waiting is not None and waiting[0] == 2
+        for bad in ({"count": -1}, {"count": 1001}, {"count": "x"}, {}):
+            assert client.post(route, json=bad, headers=HEADERS).status_code == 422
+        extra = client.post(route, json={"count": 1, "tool": "sk-ant-secreto"}, headers=HEADERS)
+        assert extra.json() == {"count": 1} and "sk-ant-secreto" not in extra.text, "solo se guarda y devuelve el total"
+        assert client.post(route, json={"count": 0}, headers=HEADERS).json() == {"count": 0}
+        assert calls_pending.hermes_waiting(clock.time() + 9999) is None
+    calls_pending.reset()
