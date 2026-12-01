@@ -3,7 +3,7 @@ import { useAssistantName } from '../assistant/assistant-name';
 import { askCalendarAccess, changeCalendar, getCalendars, getCalendarStatus, getScopes, type CalendarInfo, type CalendarStatus, type Level, type Scope } from '../api/core';
 import { LoadError } from '../ui/load-state';
 import { ModernSelect } from '../ui/modern-select';
-import { onlyHereLabel } from '../ui/platform';
+import { isMac, onlyHereLabel } from '../ui/platform';
 
 const levelsFor = (assistant: string): { value: Level; label: string }[] => [
   { value: 'normal', label: `Normal: ${assistant} lo ve` }, { value: 'local_only', label: onlyHereLabel }, { value: 'private', label: 'Privado' }];
@@ -44,7 +44,7 @@ export function CalendarsSettingsCard() {
   return <article className="card" aria-labelledby="calendars-title">
     <div className="card-head"><h2 id="calendars-title">Calendarios</h2>
       {status && <span className={`status-badge ${granted ? 'good' : 'paused'}`}>{granted ? 'Con permiso' : status.events === 'unavailable' ? 'No disponible' : 'Sin permiso'}</span>}</div>
-    <p>Los calendarios y recordatorios de macOS. AgoraOne los lee para tu agenda y solo crea eventos o recordatorios cuando lo confirmas; nunca borra.</p>
+    <p>Los calendarios y recordatorios {isMac ? 'de macOS' : 'del sistema'}. AgoraOne los lee para tu agenda y solo crea eventos o recordatorios cuando lo confirmas; nunca borra.</p>
     {status && !granted && status.events !== 'unavailable' && <p><button type="button" className="button primary"
       onClick={() => void askCalendarAccess().then(found => { setStatus(found); void load(); }).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo pedir el permiso.'))}>Dar permiso</button></p>}
     {status?.events === 'denied' && <p className="muted">Si lo denegaste, se cambia en Ajustes del Sistema › Privacidad y seguridad › Calendarios y Recordatorios.</p>}
