@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from agora_core import calls_inbox, calls_store, calls_sync, calls_transport, calls_turn, modules
 from agora_core.app import SECRET_HEADER, create_app
 from agora_core.db import DB_NAME, connect
+from agora_core.engines import EngineError
 from agora_core.keystore import MemoryStore
 from agora_core.settings import load_settings
 
@@ -167,6 +168,67 @@ def test_modulo_apagado_ni_sondeo_ni_turno(setup):
     thread.join(5)
     assert ran == []
     assert client.put("/calls/summaries/1", json={"state": "done"}, headers=headers(ONE)).status_code == 409
+
+
+def test_una_llamada_con_dueno_no_la_revisa_otro_y_no_se_revela(setup):
+    client, connection, engine, settings = setup
+    calls_store.save_events(connection, [calls_transport.Event("ended", "c10", "2026-12-01T11:00:00Z", cursor="1")])
+    calls_store.save_result(connection, "c10", "orders", "Pedido de material.", ONE)
+    row = connection.execute("SELECT id FROM calls_event WHERE cursor = 'result:c10'").fetchone()
+    assert client.post(f"/calls/summaries/{row['id']}/review", headers=headers(TWO)).status_code == 404
+    assert engine.turns == []
+    assert connection.execute("SELECT turn_state FROM calls_result WHERE call_id = 'c10'").fetchone()["turn_state"] == "pending"
+    assert _run(calls_turn.launch("c10", TWO, deps_of(settings, engine))) is None and engine.turns == []
+    assert client.post(f"/calls/summaries/{row['id']}/review", headers=headers(ONE)).status_code == 200
+
+
+class Failing(Engine):
+    async def stream(self, turn):
+        self.turns.append(turn)
+        raise EngineError("se cayó")
+        yield None  # pragma: no cover
+
+
+def test_un_fallo_del_motor_deja_la_llamada_a_mano_y_no_se_relanza_sola(setup):
+    client, connection, _, settings = setup
+    failing = Failing()
+    calls_store.save_result(connection, "c11", "orders", "Pedido de material.", ONE)
+    assert _run(calls_turn.launch("c11", ONE, deps_of(settings, failing))) is None
+    row = connection.execute("SELECT turn_state, owner FROM calls_result WHERE call_id = 'c11'").fetchone()
+    assert row["turn_state"] == "manual" and row["owner"] == ONE
+    stop = threading.Event()
+    worker = threading.Thread(target=calls_turn.worker, args=(stop, deps_of(settings, failing), 0.05), daemon=True)
+    worker.start()
+    stop.wait(0.4)
+    stop.set()
+    worker.join(5)
+    assert len(failing.turns) == 1, "el worker no gasta otro turno de modelo"
+    item = calls_inbox.summaries(connection, "pending", 10, ONE)
+    assert item and item[0]["canReview"]
+    assert not any(i["canReview"] for i in calls_inbox.summaries(connection, "pending", 10, TWO))
+    ok = Engine()
+    assert _run(calls_turn.launch("c11", ONE, deps_of(settings, ok))) and len(ok.turns) == 1
+
+
+def test_la_transcripcion_llega_al_motor_sin_lineas_con_pinta_de_clave(setup):
+    client, connection, engine, settings = setup
+    transcript = f"Hola.\nmi api_key=abcdef123456 es privada\nel código {LEAK}\nQuedamos el jueves."
+    calls_store.save_result(connection, "c12", "orders", transcript, ONE)
+    assert _run(calls_turn.launch("c12", ONE, deps_of(settings, engine)))
+    prompt = engine.turns[0].messages[0]["content"]
+    assert LEAK not in prompt and "abcdef123456" not in prompt
+    assert "Hola." in prompt and "Quedamos el jueves." in prompt
+
+
+def test_los_motores_de_prueba_con_dos_argumentos_y_un_error_real_no_se_confunden(setup):
+    _, _, engine, settings = setup
+
+    def broken(current, secrets, folder):
+        raise TypeError("fallo real del motor")
+
+    with pytest.raises(TypeError):
+        calls_turn.Deps(settings.data_dir, None, None, Secrets(), broken, {}).engines({})
+    assert calls_turn.Deps(settings.data_dir, None, None, Secrets(), lambda s, k: [engine], {}).engines({}) == [engine]
 
 
 def _run(coroutine):

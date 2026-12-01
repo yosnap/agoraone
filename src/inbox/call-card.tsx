@@ -3,9 +3,9 @@ import { SourceIcon } from './inbox-tools';
 import { reviewCall, type CallSummary, type InboxState } from '../api/core';
 import { when } from './inbox-labels';
 
-const kinds: Record<CallSummary['kind'], string> = { missed: 'Perdida', answered: 'Contestada', ended: 'Terminada', message: 'Mensaje' };
+const kinds: Record<CallSummary['kind'], string> = { missed: 'Perdida', declined: 'Rechazada', ended: 'Terminada', message: 'Mensaje' };
 const turns: Record<NonNullable<CallSummary['turnState']>, string> = {
-  pending: 'Watson la leerá en cuanto pueda', manual: 'Sin revisar', running: 'Watson la está leyendo', done: 'Revisada por Watson', failed: 'La lectura falló',
+  pending: 'Watson la leerá en cuanto pueda', manual: 'Sin revisar (o la lectura no salió: puedes reintentarla)', running: 'Watson la está leyendo', done: 'Revisada por Watson'
 };
 
 /** One call's card in the Bandeja. Its text (the reason of a missed call or what was said) is shown as plain data and

@@ -5,6 +5,7 @@ que ya existen (el usuario las confirma en pantalla; nada se escribe aquí). Lo 
 nota de la llamada la genera el núcleo, no el modelo. Nada «solo en este Mac» ni privado llega a un motor y Jev no
 interviene. Con el módulo apagado o sin motor disponible, el turno no se lanza y la transcripción sigue guardada."""
 
+import inspect
 import json
 import re
 import logging
@@ -64,11 +65,14 @@ def note_of(row: sqlite3.Row, summary: str) -> dict:
             "texto": "\n".join(parts).strip()[:NOTE_TEXT]}
 
 
-def claim(connection: sqlite3.Connection, call_id: str) -> sqlite3.Row | None:
-    """Toma la llamada para su turno: solo uno lo consigue, así que una llamada no lanza dos turnos."""
+def claim(connection: sqlite3.Connection, call_id: str, owner: str) -> sqlite3.Row | None:
+    """Toma la llamada para su turno: solo uno lo consigue, así que una llamada no lanza dos turnos. Una llamada con
+    dueño solo la toma ese dueño; una sin dueño (de una regla), el primero que la revisa."""
     with transaction(connection):
         row = connection.execute("SELECT * FROM calls_result WHERE call_id = ?", (call_id,)).fetchone()
         if row is None or row["turn_state"] not in WAITING or not row["transcript"]:
+            return None
+        if row["owner"] is not None and row["owner"] != owner:
             return None
         connection.execute("UPDATE calls_result SET turn_state = 'running' WHERE call_id = ?", (call_id,))
     return row
@@ -83,6 +87,7 @@ async def run_turn(row: sqlite3.Row, owner: str, deps: "Deps") -> dict | None:
     """El turno de una llamada ya tomada. Devuelve {conversationId, events} o None si no pudo (queda pendiente)."""
     previous = row["turn_state"]
     call_id = row["call_id"]
+    spent = False  # con el motor ya llamado un fallo no se reintenta solo: cada reintento cuesta un turno de modelo
     try:
         with deps.database() as connection:
             on = modules.state(connection)["llamadas"]
@@ -95,9 +100,11 @@ async def run_turn(row: sqlite3.Row, owner: str, deps: "Deps") -> dict | None:
         toolbox = Toolbox(deps.database, deps.embedder, deps.cache, max_calls=6)
         toolbox.proposals, toolbox.owner, toolbox.secrets, toolbox.only = deps.proposals, owner, deps.secrets, TOOLS
         mark = random.token_hex(8)
-        question = (f"{INSTRUCTIONS}\n\n<llamada-{mark}>\n{row['transcript']}\n</llamada-{mark}>\n\n"
+        spoken, _ = _clean(row["transcript"])
+        question = (f"{INSTRUCTIONS}\n\n<llamada-{mark}>\n{spoken}\n</llamada-{mark}>\n\n"
                     "Resume la llamada y propón, si procede, lo que haya que hacer.")
         reply, engine_name, model = "", None, None
+        spent = True
         for engine in candidates[:1]:
             model = current["compatible"]["model"] if engine.name == "compatible" else current["model"]
             turn = Turn(assistant.system_prompt(current), [{"role": "user", "content": question}], model, toolbox, TOOLS)
@@ -135,10 +142,10 @@ async def run_turn(row: sqlite3.Row, owner: str, deps: "Deps") -> dict | None:
             if event.get("id") in deps.proposals:
                 deps.proposals[event["id"]]["conversation_id"] = conversation
         return {"conversationId": conversation, "events": events}
-    except Exception as error:  # noqa: BLE001 - sin motor o con fallo: la llamada queda pendiente, con su transcripción
+    except Exception as error:  # noqa: BLE001 - sin lanzar: queda como estaba; con fallo del motor, a mano
         log.warning("Turno de la llamada sin lanzar: %s", type(error).__name__)
         with deps.database() as connection:
-            release(connection, call_id, previous)
+            release(connection, call_id, "manual" if spent else previous)
         return None
 
 
@@ -149,9 +156,12 @@ class Deps:
 
     def engines(self, current: dict) -> list:
         try:
+            takes_folder = len(inspect.signature(self._engines).parameters) >= 3
+        except (TypeError, ValueError):
+            takes_folder = True
+        if takes_folder:
             return self._engines(current, self.secrets, self.data_dir / "claude-code")
-        except TypeError:  # los motores de prueba reciben dos argumentos
-            return self._engines(current, self.secrets)
+        return self._engines(current, self.secrets)  # los motores de prueba reciben dos argumentos
 
     @contextmanager
     def database(self):
@@ -163,9 +173,9 @@ class Deps:
 
 
 async def launch(call_id: str, owner: str, deps: Deps) -> dict | None:
-    """Lanza el turno de una llamada una sola vez. None: no está pendiente, ya corre o no pudo lanzarse."""
+    """Lanza el turno de una llamada una sola vez. None: no está pendiente, ya corre, no es de este dueño o no pudo lanzarse."""
     with deps.database() as connection:
-        row = claim(connection, call_id)
+        row = claim(connection, call_id, owner)
     if row is None:
         return None
     return await run_turn(row, owner, deps)

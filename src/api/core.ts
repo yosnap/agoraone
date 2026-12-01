@@ -271,10 +271,10 @@ export const previewCallProposal = (id: string, mode: CallMode) => core<{ token:
 export const confirmCall = (token: string) => core<{ status?: string; message?: string }>('/assistant/calls/confirm', { token });
 export const testJev = () => core<{ models: string[] }>('/jev/test', {});
 
-/** A call's entry in the Bandeja (a missed, answered or ended call). Its text is data; no entry triggers anything. */
+/** A call's entry in the Bandeja (a missed, declined or ended call). Its text is data; no entry triggers anything. */
 export type CallSummary = {
-  id: number; kind: 'missed' | 'answered' | 'ended' | 'message'; callId: string | null; at: string; reason: string | null; text: string | null;
-  state: InboxState; rule: string | null; turnState: 'pending' | 'manual' | 'running' | 'done' | 'failed' | null;
+  id: number; kind: 'missed' | 'declined' | 'ended' | 'message'; callId: string | null; at: string; reason: string | null; text: string | null;
+  state: InboxState; rule: string | null; turnState: 'pending' | 'manual' | 'running' | 'done' | null;
   canReview: boolean; reviewing: boolean; conversationId: number | null; waiting: boolean;
 };
 export const getCallSummaries = (state: InboxState = 'pending') =>

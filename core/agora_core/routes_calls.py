@@ -69,7 +69,8 @@ def calls_router(settings: Settings, deps: calls_turn.Deps) -> APIRouter:
         def prepare(connection):
             if not modules.state(connection)["llamadas"]:
                 return "off", None
-            return "ok", calls_inbox.call_of(connection, event_id)
+            call = calls_inbox.call_of(connection, event_id)
+            return "ok", call if call and calls_inbox.reviewable_by(connection, call, owner) else None
         status, call_id = await db(prepare)
         if status == "off":
             return JSONResponse({"error": calls_inbox.OFF}, status_code=409)

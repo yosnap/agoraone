@@ -25,7 +25,7 @@ def _item(row: sqlite3.Row, owner: str | None) -> dict:
         "id": row["id"], "kind": row["kind"], "callId": row["call_id"], "at": row["at"] or row["created_at"],
         "reason": row["reason"], "text": (text or "")[:TEXT] or None, "state": row["state"], "rule": row["rule"],
         "turnState": row["turn_state"],
-        "canReview": bool(row["transcript"]) and row["turn_state"] == "manual",
+        "canReview": bool(row["transcript"]) and row["turn_state"] == "manual" and row["call_owner"] in (None, owner),
         "reviewing": bool(row["transcript"]) and row["turn_state"] in ("pending", "running"),
         "conversationId": row["conversation_id"] if mine else None,
         "waiting": waiting,
@@ -35,7 +35,7 @@ def _item(row: sqlite3.Row, owner: str | None) -> dict:
 def summaries(connection: sqlite3.Connection, state: str, limit: int, owner: str | None = None) -> list[dict]:
     rows = connection.execute(
         f"""SELECT e.id, e.kind, e.call_id, e.at, e.reason, e.text, e.state, e.created_at,
-                   r.rule, r.transcript, r.turn_state, r.turn_owner, r.conversation_id
+                   r.rule, r.transcript, r.turn_state, r.turn_owner, r.owner AS call_owner, r.conversation_id
             FROM calls_event e LEFT JOIN calls_result r ON r.call_id = e.call_id
             WHERE e.state = ? AND {_VISIBLE} ORDER BY COALESCE(e.at, e.created_at) DESC, e.id DESC LIMIT ?""",
         (state, limit)).fetchall()
@@ -67,3 +67,9 @@ def events_of(connection: sqlite3.Connection, call_id: str) -> list[dict]:
         return json.loads(row["turn_events"]) if row else []
     except ValueError:
         return []
+
+
+def reviewable_by(connection: sqlite3.Connection, call_id: str, owner: str) -> bool:
+    """False si la llamada es de otro dueño: no se revela que existe."""
+    row = connection.execute("SELECT owner FROM calls_result WHERE call_id = ?", (call_id,)).fetchone()
+    return row is None or row["owner"] in (None, owner)

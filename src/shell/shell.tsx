@@ -59,8 +59,9 @@ export function Shell() {
     listening.current = true;
     window.addEventListener('agora:listen', () => { setShell(previous => ({ ...previous, section: 'brain' })); window.setTimeout(requestListen, 150); });
   }
-  if (typeof window !== 'undefined' && !(window as { __agoraGo?: boolean }).__agoraGo) {
-    (window as { __agoraGo?: boolean }).__agoraGo = true;
+  const going = useRef(false);
+  if (!going.current && typeof window !== 'undefined') {
+    going.current = true;
     window.addEventListener('agora:go', event => { const target = (event as CustomEvent<Section>).detail; if (target === 'assistant') setShell(previous => ({ ...previous, section: target })); });
   }
   const go = useCallback((next: Section) => { if (next === 'office') setOfficeVisited(true); setShell(previous => ({ ...previous, section: next })); }, []);
