@@ -271,6 +271,18 @@ export const previewCallProposal = (id: string, mode: CallMode) => core<{ token:
 export const confirmCall = (token: string) => core<{ status?: string; message?: string }>('/assistant/calls/confirm', { token });
 export const testJev = () => core<{ models: string[] }>('/jev/test', {});
 
+/** A call's entry in the Bandeja (a missed, answered or ended call). Its text is data; no entry triggers anything. */
+export type CallSummary = {
+  id: number; kind: 'missed' | 'answered' | 'ended' | 'message'; callId: string | null; at: string; reason: string | null; text: string | null;
+  state: InboxState; rule: string | null; turnState: 'pending' | 'manual' | 'running' | 'done' | 'failed' | null;
+  canReview: boolean; reviewing: boolean; conversationId: number | null; waiting: boolean;
+};
+export const getCallSummaries = (state: InboxState = 'pending') =>
+  core<{ items: CallSummary[]; counts: Record<InboxState | 'quiet', number>; problem: string | null }>(`/calls/summaries?state=${state}`);
+export const decideCall = (id: number, state: InboxState) => core<{ ok: true }>(`/calls/summaries/${id}`, { state }, 'PUT');
+/** Starts Watson's one reading of an answered call, in a new conversation of the user's; it proposes, never acts. */
+export const reviewCall = (id: number) => core<{ conversationId: number }>(`/calls/summaries/${id}/review`, {});
+
 /** A classified conversation, without the text of its messages; a private one carries no participant. */
 export type ChatSummary = {
   id: number; kind: InboxKind; source: 'rule' | 'model' | 'local'; ruleId: number | null; ruleName: string | null; label: string | null;

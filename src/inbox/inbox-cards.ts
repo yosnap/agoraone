@@ -1,40 +1,44 @@
-import type { ChatSummary, InboxItem, InboxKind, Level } from '../api/core';
+import type { CallSummary, ChatSummary, InboxItem, InboxKind, Level } from '../api/core';
 import { kindLabels, sender } from './inbox-labels';
 
 /** The Bandeja's cards from both sources, joined on the screen (the core keeps mail and WhatsApp apart). Their ids
  * are different spaces, so a card is always known by its source and id. Pure functions. */
 export type Card = { source: 'mail'; item: InboxItem } | { source: 'chat'; item: ChatSummary };
-export type SourceFilter = 'all' | 'mail' | 'chat';
+/** The Bandeja's own cards: those two and the calls (the home panel only shows the first two). */
+export type InboxCard = Card | { source: 'call'; item: CallSummary };
+export type SourceFilter = 'all' | 'mail' | 'chat' | 'call';
 export type Sort = 'recent' | 'oldest' | 'sender' | 'kind';
 export type View = { text: string; kind: InboxKind | 'all'; source: SourceFilter; sort: Sort; perRow: 3 | 4 };
 
-export const cardKey = (card: Card) => `${card.source}:${card.item.id}`;
+export const cardKey = (card: InboxCard) => `${card.source}:${card.item.id}`;
 
 /** Who a conversation is with: the participant's name, else the rule's label; a private one names nobody. */
 export const chatName = (item: ChatSummary) =>
   item.confidentiality === 'private' || !item.participant ? 'Conversación privada' : item.participant.name || item.label || 'Contacto de WhatsApp';
 
-export const cardName = (card: Card) => card.source === 'mail' ? sender(card.item) : chatName(card.item);
-export const cardDate = (card: Card) => card.source === 'mail' ? card.item.sentAt : card.item.lastIncomingAt ?? card.item.updatedAt;
-const time = (card: Card) => new Date(cardDate(card)).getTime() || 0;
+export const cardName = (card: InboxCard) => card.source === 'mail' ? sender(card.item) : card.source === 'call' ? 'Llamada' : chatName(card.item);
+export const cardDate = (card: InboxCard) => card.source === 'mail' ? card.item.sentAt : card.source === 'call' ? card.item.at : card.item.lastIncomingAt ?? card.item.updatedAt;
+const kindOf = (card: InboxCard) => card.source === 'call' ? 'Llamada' : kindLabels[card.item.kind];
+const time = (card: InboxCard) => new Date(cardDate(card)).getTime() || 0;
 
 const plain = (text: string) => text.toLocaleLowerCase('es').normalize('NFD').replace(/[̀-ͯ]/g, '');
 /** What the search looks at: the sender, address, subject and summary of a mail; the participant's name, the label
  * and the summary of a conversation (never its number). */
-const searched = (card: Card) => card.source === 'mail'
+const searched = (card: InboxCard) => card.source === 'mail'
   ? [card.item.from.name, card.item.from.address, card.item.subject, card.item.summary]
+  : card.source === 'call' ? ['llamada', card.item.reason, card.item.text]
   : [card.item.confidentiality === 'private' ? null : card.item.participant?.name, card.item.label, card.item.summary];
 
 /** The cards that match the source, the search and the kind, in the chosen order; every word must be there. */
-export function arrange(cards: Card[], view: View): Card[] {
+export function arrange(cards: InboxCard[], view: View): InboxCard[] {
   const words = plain(view.text).split(/\s+/).filter(Boolean);
-  const found = cards.filter(card => (view.source === 'all' || card.source === view.source) && (view.kind === 'all' || card.item.kind === view.kind)
+  const found = cards.filter(card => (view.source === 'all' || card.source === view.source) && (view.kind === 'all' || (card.source !== 'call' && card.item.kind === view.kind))
     && words.every(word => plain(searched(card).filter(Boolean).join(' ')).includes(word)));
-  const order: Record<Sort, (a: Card, b: Card) => number> = {
+  const order: Record<Sort, (a: InboxCard, b: InboxCard) => number> = {
     recent: (a, b) => time(b) - time(a),
     oldest: (a, b) => time(a) - time(b),
     sender: (a, b) => cardName(a).localeCompare(cardName(b), 'es') || time(b) - time(a),
-    kind: (a, b) => kindLabels[a.item.kind].localeCompare(kindLabels[b.item.kind], 'es') || time(b) - time(a),
+    kind: (a, b) => kindOf(a).localeCompare(kindOf(b), 'es') || time(b) - time(a),
   };
   return [...found].sort(order[view.sort]);
 }

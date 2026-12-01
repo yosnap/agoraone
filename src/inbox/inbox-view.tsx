@@ -1,15 +1,16 @@
 import { useRef, useState, type MouseEvent } from 'react';
-import { archiveAllInbox, createMailRule, decideChat, decideInbox, getChatSettings, getChatSummaries, getInbox, getInboxAdvertising,
-  type ChatSummary, type InboxCounts, type InboxItem, type InboxState } from '../api/core';
+import { archiveAllInbox, createMailRule, decideChat, decideInbox, getChatSettings, getCallSummaries, getChatSummaries, decideCall, getInbox, getInboxAdvertising,
+  type CallSummary, type ChatSummary, type InboxCounts, type InboxItem, type InboxState } from '../api/core';
 import { LoadError, Loading } from '../ui/load-state';
 import { sender, type CardAction } from './inbox-labels';
 import { InboxChat } from './inbox-chat';
 import { SourceSwitch } from './inbox-tools';
 import { InboxDelete, type Doomed } from './inbox-delete';
 import { InboxTools, readView } from './inbox-tools';
-import { arrange, cardKey, type Card, type View } from './inbox-cards';
+import { arrange, cardKey, type InboxCard as Card, type View } from './inbox-cards';
 import { MailCard } from './mail-card';
 import { ChatCard } from './chat-card';
+import { CallCard } from './call-card';
 import { useOrcaProjects } from '../orca/orca-projects';
 import { moduleOn, modulesRead, useModules } from '../shell/modules';
 import '../calendar/calendar.css';
@@ -33,6 +34,9 @@ export function InboxView({ discreet }: { discreet: boolean }) {
   const [items, setItems] = useState<InboxItem[] | null>(null);
   const [counts, setCounts] = useState<InboxCounts | null>(null);
   const [chats, setChats] = useState<ChatSummary[]>([]);
+  const [calls, setCalls] = useState<CallSummary[]>([]);
+  const [callCounts, setCallCounts] = useState<ChatCounts | null>(null);  // null: the calls' cards are not shown
+  const [callProblem, setCallProblem] = useState<string | null>(null);
   const [chatCounts, setChatCounts] = useState<ChatCounts | null>(null);  // null: WhatsApp's cards are not shown
   const [problem, setProblem] = useState<string | null>(null);
   const [chatProblem, setChatProblem] = useState<string | null>(null);
@@ -42,6 +46,7 @@ export function InboxView({ discreet }: { discreet: boolean }) {
   const orcaProjects = useOrcaProjects();
   const modules = useModules();
   const whatsapp = moduleOn(modules, 'whatsapp');
+  const phone = moduleOn(modules, 'llamadas');
   const [clearing, setClearing] = useState(false);
   const [view, setView] = useState<View>(readView);
   const [selected, setSelected] = useState<Set<number>>(() => new Set());  // mail ids: only mail can be deleted
@@ -97,17 +102,27 @@ export function InboxView({ discreet }: { discreet: boolean }) {
       if (mine === request.current) { setChats([]); setChatProblem(failure instanceof Error ? failure.message : 'No se pudo leer WhatsApp.'); }
     }
   };
+  const loadCalls = async (which: InboxState, mine: number) => {
+    if (!phone) { setCalls([]); setCallCounts(null); setCallProblem(null); return; }
+    try {
+      const data = await getCallSummaries(which);
+      if (mine !== request.current) return;
+      setCalls(data.items); setCallCounts(data.counts); setCallProblem(data.problem);
+    } catch (failure) {  // the rest is still shown, with the calls' own warning
+      if (mine === request.current) { setCalls([]); setCallProblem(failure instanceof Error ? failure.message : 'No se pudieron leer las llamadas.'); }
+    }
+  };
   const load = async (which: InboxState = state) => {
     setError('');
     const mine = ++request.current;
-    const reading = loadChats(which, mine);
+    const reading = Promise.all([loadChats(which, mine), loadCalls(which, mine)]);
     try { const data = await getInbox(which); if (mine !== request.current) return; setItems(data.items);
       setSelected(current => new Set([...current].filter(id => data.items.some(item => item.id === id && !item.moved)))); setCounts(data.counts); setProblem(data.problem); }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo leer la Bandeja.'); if (mine === request.current) setItems(current => current ?? []); }
     await reading;
   };
   if (!asked.current && modulesRead()) { asked.current = true; void load(); }  // once the modules say whether WhatsApp is on
-  const show = (which: InboxState) => { setState(which); setItems(null); setChats([]); setSelected(new Set()); void load(which); };
+  const show = (which: InboxState) => { setState(which); setItems(null); setChats([]); setCalls([]); setSelected(new Set()); void load(which); };
   const said = (next: InboxState) => setNote(next === 'done' ? 'Marcado como hecho.' : next === 'dismissed' ? 'Descartado.' : 'Vuelve a Pendientes.');
   const decide = async (item: InboxItem, next: InboxState) => {
     setNote('');
@@ -117,6 +132,11 @@ export function InboxView({ discreet }: { discreet: boolean }) {
   const decideConversation = async (item: ChatSummary, next: InboxState) => {
     setNote('');
     try { await decideChat(item.id, next); said(next); await load(); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo guardar.'); }
+  };
+  const decideCallCard = async (item: CallSummary, next: InboxState) => {
+    setNote('');
+    try { await decideCall(item.id, next); said(next); await load(); }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo guardar.'); }
   };
   const makeRule = async (item: InboxItem) => {
@@ -129,10 +149,14 @@ export function InboxView({ discreet }: { discreet: boolean }) {
   };
   const noted = (text: string) => { setNote(text); void load(); };
   const withChat = chatCounts !== null;
-  const cards: Card[] = [...(items ?? []).map(item => ({ source: 'mail', item }) as Card), ...(withChat ? chats : []).map(item => ({ source: 'chat', item }) as Card)];
-  const shown = arrange(cards, withChat ? view : { ...view, source: 'all' });
+  const withCalls = callCounts !== null;
+  const withOthers = withChat || withCalls;
+  const cards: Card[] = [...(items ?? []).map(item => ({ source: 'mail', item }) as Card), ...(withChat ? chats : []).map(item => ({ source: 'chat', item }) as Card),
+    ...(withCalls ? calls : []).map(item => ({ source: 'call', item }) as Card)];
+  const shown = arrange(cards, withOthers ? view : { ...view, source: 'all' });
   const groups = new Map<string, Card[]>();
-  for (const card of shown) groups.set(card.item.scope?.name ?? 'Sin ámbito', [...(groups.get(card.item.scope?.name ?? 'Sin ámbito') ?? []), card]);
+  const scopeOf = (card: Card) => (card.source === 'call' ? null : card.item.scope?.name) ?? 'Sin ámbito';
+  for (const card of shown) groups.set(scopeOf(card), [...(groups.get(scopeOf(card)) ?? []), card]);
   // One tab per scope (Profesional, Personal y profesional, Personal…), each with its own colour (1.6.2).
   const scopes = [...groups.keys()];
   const shownScope = scopeTab !== ALL && groups.has(scopeTab) ? scopeTab : ALL;
@@ -140,7 +164,7 @@ export function InboxView({ discreet }: { discreet: boolean }) {
   const isOpen = (key: string) => (action: CardAction) => open[action] === key;
   const showAction = (key: string) => (action: CardAction, on: boolean) => setOpen(current => ({ ...current, [action]: on ? key : current[action] === key ? undefined : current[action] }));
   const editing = (key: string) => Object.values(open).includes(key);
-  const count = (which: InboxState) => counts || chatCounts ? ` · ${(counts?.[which] ?? 0) + (chatCounts?.[which] ?? 0)}` : '';
+  const count = (which: InboxState) => counts || chatCounts || callCounts ? ` · ${(counts?.[which] ?? 0) + (chatCounts?.[which] ?? 0) + (callCounts?.[which] ?? 0)}` : '';
   // Entering discreet mode closes a conversation's open messages: leaving it does not show them again unasked.
   const lastDiscreet = useRef(discreet);
   if (lastDiscreet.current !== discreet) { lastDiscreet.current = discreet; if (discreet && open.messages) setOpen(current => ({ ...current, messages: undefined })); }
@@ -171,10 +195,10 @@ export function InboxView({ discreet }: { discreet: boolean }) {
     </div>}
     {deleting && <InboxDelete key={deleting.key} title={deleting.title} messages={deleting.messages} onCancel={() => setDeleting(null)} onDone={deleted}/>}
     <div className={`inbox-layout${chat ? '' : ' alone'}`}><div className="inbox-main">
-    <InboxTools view={view} onChange={setView} chat={withChat} kinds={[...new Set(cards.map(card => card.item.kind))]}/>
-    {(withChat || scopes.length > 1) && <div className="inbox-filters-row">
-    {withChat && <SourceSwitch value={view.source} onChange={source => setView({ ...view, source })}
-      counts={{ all: cards.length, mail: cards.filter(card => card.source === 'mail').length, chat: cards.filter(card => card.source === 'chat').length }}/>}
+    <InboxTools view={view} onChange={setView} chat={withChat} kinds={[...new Set(cards.flatMap(card => card.source === 'call' ? [] : [card.item.kind]))]}/>
+    {(withOthers || scopes.length > 1) && <div className="inbox-filters-row">
+    {withOthers && <SourceSwitch value={view.source} onChange={source => setView({ ...view, source })}
+      counts={{ all: cards.length, mail: cards.filter(card => card.source === 'mail').length, chat: cards.filter(card => card.source === 'chat').length, call: cards.filter(card => card.source === 'call').length }}/>}
     {scopes.length > 1 && <div className="segmented inbox-scopes" role="group" aria-label="Ámbito">
       <button type="button" aria-pressed={shownScope === ALL} onClick={() => setScopeTab(ALL)}>Todas · {shown.length}</button>
       {scopes.map(scope => <button key={scope} type="button" aria-pressed={shownScope === scope} onClick={() => setScopeTab(scope)}>
@@ -185,6 +209,7 @@ export function InboxView({ discreet }: { discreet: boolean }) {
     {counts && counts.unread > 0 && <p className="muted" role="status">{counts.unread} correos recientes esperan su resumen; se leen en segundo plano.</p>}
     {problem && <LoadError message={problem}/>}
     {chatProblem && <LoadError message={`WhatsApp: ${chatProblem}`}/>}
+    {callProblem && <LoadError message={`Llamadas: ${callProblem}`}/>}
     {error && <LoadError message={error} onRetry={() => void load()}/>}
     {note && <p className="ok-note" role="status">{note}</p>}
     {items === null ? <Loading label="Leyendo la Bandeja" lines={4}/>
@@ -194,6 +219,8 @@ export function InboxView({ discreet }: { discreet: boolean }) {
         <h2><span className="scope-dot" style={{ background: colorOf(scope) }} aria-hidden="true"/>{scope} <span className="muted">· {group.length}</span></h2>
         <ul className={`inbox-cards per-${view.perRow}${group.some(card => editing(cardKey(card))) ? ' editing' : ''}`}>{group.map(card => {
           const key = cardKey(card);
+          if (card.source === 'call') return <CallCard key={key} item={card.item} discreet={discreet} onNote={noted}
+            onDecide={next => void decideCallCard(card.item, next)} onOpenAssistant={() => window.dispatchEvent(new CustomEvent('agora:go', { detail: 'assistant' }))}/>;
           if (card.source === 'chat') return <ChatCard key={key} item={card.item} discreet={discreet} isOpen={isOpen(key)} show={showAction(key)}
             orcaProjects={orcaProjects} onDecide={next => void decideConversation(card.item, next)} onNote={noted}/>;
           const item = card.item;

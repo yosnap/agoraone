@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import agentring_outbound, calls_log, calls_transport, modules
+from . import agentring_outbound, calls_log, calls_store, calls_transport, modules
 from .confirmed_change import Pending, PendingChanges, Refused, Sentences
 
 RULE = "watson"
@@ -34,6 +34,7 @@ class Outgoing:
     text: str
     reason: str
     proposal_id: str
+    owner: str | None = None  # quien confirmó la tarjeta: lo hereda el turno que lee la llamada
     target: str = "llamadas"  # un solo envío al móvil a la vez
 
 
@@ -75,7 +76,7 @@ def register(router: APIRouter, proposals: dict, owner_of, pending_proposal, dat
         outcome = agentring_outbound.check(text, card["reason"])
         if not outcome.ok:
             return problem(422, f"No sale al móvil: {outcome.motive}.", "omitted")
-        token = pending.preview(Outgoing(body.mode, outcome.text, outcome.reason or outcome.text[:agentring_outbound.REASON_LIMIT], proposal_id), owner)
+        token = pending.preview(Outgoing(body.mode, outcome.text, outcome.reason or outcome.text[:agentring_outbound.REASON_LIMIT], proposal_id, owner), owner)
         previous = active.get(proposal_id)
         if previous and previous != token:
             pending.drop(previous)
@@ -104,6 +105,7 @@ def register(router: APIRouter, proposals: dict, owner_of, pending_proposal, dat
                 if change.mode == "call":
                     result = transport.call(change.reason, change.text)
                     calls_log.record(connection, RULE, "call", "sent", call_id=result.call_id)
+                    calls_store.save_result(connection, result.call_id, RULE, result.summary, change.owner)
                 else:
                     transport.send_message(change.text)
                     calls_log.record(connection, RULE, "message", "sent")
