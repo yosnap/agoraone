@@ -105,8 +105,9 @@ herramientas de Watson, confirmación con otro dueño o token usado, módulo apa
   sobrescribir; se quitan las líneas con pinta de clave.
 - **Límites del relé** (agentring 0.2.0): `call.missed` no trae motivo (se toma de la invitación o de `GET /v1/calls/{id}`);
   el relé no da la transcripción: solo llega en el resultado MCP de `call`, y si el MCP se corta no se recupera.
-- **Retención**: con relé propio, los datos viven en tu máquina; con uno alojado, según su política. Con relé propio y un
-  iPhone hay límites de la plataforma (llamadas en segundo plano), que dependen del propio relé.
+- **Retención**: con relé propio, los datos viven en tu máquina; con uno alojado, según su política.
+- **Móvil**: agentring 0.2.0 solo tiene app para Android (sin iOS de momento); el móvil se empareja con
+  `agentring pair` (QR de un solo uso, 10 minutos). Sin un Android emparejado, AgoraOne no da nada por enviado.
 - **Apagar**: el módulo «Llamadas» en la tarjeta del conector; lo ya leído se conserva.
 
 Pruebas: `core/tests/test_calls_resultado.py` (cursor y duplicados, Bandeja, turno solo con propuestas y una sola vez,
