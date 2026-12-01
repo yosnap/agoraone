@@ -63,7 +63,7 @@ siempre `--no-consult`, huella caducada). Nunca se ejecuta el agentring real ni 
   Avisa en dos casos con la misma regla: un perfil de Hermes lleva más de 2 minutos esperando que pulses «Permitir» en una
   herramienta (el servidor de escritorio solo cuenta las peticiones pendientes y se lo dice al núcleo en
   `/internal/hermes/pending`), o una tarjeta de propuesta de Watson lleva más de 30 minutos sin confirmar ni descartar
-  (y aún no ha caducado, a la hora). Al móvil solo van frases fijas con el número y el tipo («Hermes espera tu permiso en 1
+  (también si ya ha caducado, a la hora, mientras siga en memoria; se avisa una sola vez). Al móvil solo van frases fijas con el número y el tipo («Hermes espera tu permiso en 1
   herramienta», «Tienes 2 propuestas de Watson sin confirmar»), nunca el texto de la herramienta ni de la propuesta ni
   nombres de perfiles. El mismo elemento no se avisa dos veces.
 - **Resumen del día**: no incluye «N llamadas sin devolver» cuando va al móvil; si pasa de 4000 caracteres se recorta con «…».

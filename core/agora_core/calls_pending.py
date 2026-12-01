@@ -3,7 +3,8 @@
 - Permisos de Hermes: el servidor de escritorio cuenta las herramientas que esperan «Permitir» y se lo cuenta al núcleo
   (`POST /internal/hermes/pending`, solo el total). Aquí se recuerda desde cuándo hay alguna esperando.
 - Propuestas de Watson: las tarjetas (nota, evento, correo, CRMDev, llamada...) que siguen sin confirmar ni descartar;
-  su diccionario vive en memoria (`routes_assistant`) y caduca a la hora, así que nada anterior a una hora se avisa.
+  su diccionario vive en memoria (`routes_assistant`) y una tarjeta que caduca sigue ahí hasta que se crea otra, así que
+  se avisa de toda la que lleve más de 30 minutos, también pasada la hora; cada una se avisa una sola vez.
 
 Al móvil solo salen frases fijas con el número y el tipo, nunca el texto de la herramienta ni de la propuesta."""
 
@@ -55,12 +56,12 @@ def reset() -> None:
 
 
 def stale_proposals(at: float | None = None) -> list[tuple[str, str]]:
-    """(id, tipo) de las propuestas sin confirmar desde hace más de `PROPOSAL_WAIT` y aún vigentes."""
+    """(id, tipo) de las propuestas sin confirmar desde hace más de `PROPOSAL_WAIT`, estén o no caducadas."""
     at = time.time() if at is None else at
     found = []
     for proposal_id, proposal in list((_PROPOSALS or {}).items()):
         expires = proposal.get("expires")
-        if not isinstance(expires, (int, float)) or expires < at or at - (expires - PROPOSAL_SECONDS) < PROPOSAL_WAIT:
+        if not isinstance(expires, (int, float)) or at - (expires - PROPOSAL_SECONDS) < PROPOSAL_WAIT:
             continue
         found.append((str(proposal_id), next((label for key, label in KINDS.items() if key in proposal), "propuesta")))
     return found
