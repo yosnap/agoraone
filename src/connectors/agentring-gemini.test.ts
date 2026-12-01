@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { GeminiKeyView, geminiStateLabel } from './agentring-gemini';
+import { GeminiKeyView, geminiStateLabel, type GeminiSaved } from './agentring-gemini';
 
 const noop = () => undefined;
-const view = (saved: boolean | null, value = '') => renderToStaticMarkup(createElement(GeminiKeyView,
+const view = (saved: GeminiSaved, value = '') => renderToStaticMarkup(createElement(GeminiKeyView,
   { saved, value, busy: false, problem: '', onChange: noop, onSave: noop, onForget: noop }));
 
 test('la clave de Gemini solo muestra si está guardada o falta, nunca su valor', () => {
@@ -25,4 +25,12 @@ test('sin clave no hay Olvidar y Guardar espera a que se escriba algo', () => {
   assert.doesNotMatch(missing, /Olvidar/);
   assert.match(missing, /Guardar clave/);
   assert.match(view(false, 'una-clave'), /Guardar clave/);
+});
+
+test('si no se puede comprobar la clave no dice que falta', () => {
+  assert.equal(geminiStateLabel('unknown'), 'No se pudo comprobar');
+  const unknown = view('unknown');
+  assert.match(unknown, /No se pudo comprobar/);
+  assert.doesNotMatch(unknown, /Falta/);
+  assert.doesNotMatch(unknown, /Olvidar/);
 });

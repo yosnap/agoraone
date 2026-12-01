@@ -61,11 +61,15 @@ def agentring_router(settings: Settings, secrets, supervisor: Supervisor) -> API
 
     @router.get("/gemini")
     async def gemini_state():
-        return {"saved": await run_in_threadpool(lambda: agentring_gemini.read(secrets) is not None)}
+        try:
+            return {"saved": await run_in_threadpool(lambda: agentring_gemini.read(secrets) is not None)}
+        except web_api.WebApiError:
+            return JSONResponse({"error": web_api.NO_STORE}, status_code=503)
 
     @router.put("/gemini")
     async def gemini_save(request: Request):
         key = (await body_of(request)).get("key")
+        key = key.strip() if isinstance(key, str) else key
         if not agentring_gemini.valid(key):
             return JSONResponse({"error": "La clave de Gemini no tiene un formato válido."}, status_code=422)
         try:
