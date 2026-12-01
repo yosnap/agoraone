@@ -530,3 +530,14 @@ def test_llavero_caido_da_503_y_cuerpo_invalido_422_y_la_clave_se_guarda_recorta
         assert client.put("/agentring/gemini", json={"key": GEMINI, "relleno": "x" * 2000}, headers=HEADERS).status_code == 422
         assert client.put("/agentring/gemini", json={"key": f"  {GEMINI}\n "}, headers=HEADERS).status_code == 200
         assert secrets.values["agentring-gemini"] == GEMINI
+
+
+def test_clave_gemini_con_formato_nuevo_de_ai_studio():
+    from agora_core import agentring_gemini
+
+    nueva = "AQ." + "Ab8RN6x" * 6
+    assert agentring_gemini.valid(nueva)
+    assert agentring_gemini.valid("AIza" + "x" * 35)
+    assert not agentring_gemini.valid("con espacio " + "x" * 20)
+    assert not agentring_gemini.valid("corta")
+    assert nueva not in agentring_gemini.scrub(f"fallo con {nueva} en la llamada")
