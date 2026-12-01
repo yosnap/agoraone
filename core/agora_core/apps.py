@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 from .db import transaction
 
@@ -22,6 +23,8 @@ SETTING = "apps"
 CACHE_SECONDS = 300
 _cache: dict = {}
 _win_paths: dict[str, Path] = {}
+# A broken bundle (bad XML, a wrong encoding declaration, not a dictionary) is skipped, never the whole list.
+_PLIST_ERRORS = (OSError, plistlib.InvalidFileException, ValueError, ExpatError, AttributeError)
 
 
 class AppsError(RuntimeError):
@@ -41,7 +44,9 @@ def _mac_apps() -> list[dict]:
             try:
                 with open(bundle / "Contents/Info.plist", "rb") as file:
                     info = plistlib.load(file)
-            except (OSError, plistlib.InvalidFileException, ValueError):
+            except _PLIST_ERRORS:
+                continue
+            if not isinstance(info, dict):
                 continue
             ident = info.get("CFBundleIdentifier")
             if not isinstance(ident, str) or not re.fullmatch(r"[A-Za-z0-9.\-_]{3,200}", ident) or ident in found:
@@ -52,12 +57,12 @@ def _mac_apps() -> list[dict]:
                 with open(bundle / "Contents/Resources/es.lproj/InfoPlist.strings", "rb") as file:
                     local = plistlib.load(file)
                 spanish = local.get("CFBundleDisplayName") or local.get("CFBundleName")
-            except (OSError, plistlib.InvalidFileException, ValueError, AttributeError):
+            except _PLIST_ERRORS:
                 try:  # the system's own apps keep every language in one table
                     with open(bundle / "Contents/Resources/InfoPlist.loctable", "rb") as file:
                         table = plistlib.load(file).get("es") or {}
                     spanish = table.get("CFBundleDisplayName") or table.get("CFBundleName")
-                except (OSError, plistlib.InvalidFileException, ValueError, AttributeError):
+                except _PLIST_ERRORS:
                     pass
             found[ident] = {"id": ident, "name": str(spanish or name)[:80], "aliases": sorted({str(name)[:80], bundle.stem} - {str(spanish or name)[:80]})}
     return sorted(found.values(), key=lambda a: a["name"].lower())

@@ -81,3 +81,25 @@ def test_menu_inicio_en_windows_ignora_desinstaladores_y_enlaces(tmp_path, monke
     assert opened == [obs_id]
     c.close()
     apps._cache.clear()
+
+
+def test_un_info_plist_roto_no_tumba_la_lista(tmp_path, monkeypatch):
+    from agora_core import apps
+
+    class FakePath(type(tmp_path)):
+        def __new__(cls, *parts):
+            return type(tmp_path)(tmp_path, *(str(p).lstrip("/") for p in parts))
+
+        @classmethod
+        def home(cls):
+            return tmp_path / "home"
+
+    monkeypatch.setattr(apps, "Path", FakePath)
+    good = tmp_path / "Applications/Notas.app/Contents"
+    bad = tmp_path / "Applications/Rota.app/Contents"
+    good.mkdir(parents=True)
+    bad.mkdir(parents=True)
+    import plistlib
+    (good / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.ejemplo.notas", "CFBundleName": "Notas"}))
+    (bad / "Info.plist").write_bytes(b'<?xml version="1.0" encoding="UTF-16"?><plist><dict></dict></plist>')
+    assert [a["id"] for a in apps._mac_apps()] == ["com.ejemplo.notas"]
