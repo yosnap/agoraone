@@ -19,6 +19,10 @@ from agora_core.calls_voice_mcp import TOOLS, VoiceMcp
 from agora_core.db import DB_NAME, connect
 
 
+LOG = "2026-12-01 10:00:00,123 INFO agentring: "
+VOICE = "2026-12-01 10:00:01,456 INFO agentring.voice: "
+
+
 def fake_serve(folder, seen, lines=(), exit_now=False):
     """`serve` anota sus argumentos y su entorno, escribe `lines` en stderr y se queda vivo (o sale al momento)."""
     script = folder / "agentring"
@@ -54,54 +58,131 @@ def run_in_thread(sup):
 
 
 def test_parser_de_lineas_validas_invalidas_y_de_formato_cambiado():
-    assert parse_line("agentring 0.2.0 serving; relay https://relay.example") == ("serving", ())
-    assert parse_line("INFO call c-123: completed, 42 s, 7 turns") == ("ended", ("c-123", "completed", 42))
-    assert parse_line("call x9: hung up, 0 s, 0 turns") == ("ended", ("x9", "hung up", 0))
-    assert parse_line("relay closed 4409: another agentring daemon is using this API key") == ("other", ())
-    for rare in ("", "call: sin formato", "call c1: ok, mucho s, 3 turns", "Llamada c1 terminada tras 4 segundos", "\x00\xff", "call " + "x" * 500):
+    assert parse_line(LOG + "agentring 0.2.0 serving; relay https://relay.example") == ("serving", ())
+    assert parse_line(LOG + "call c-123: completed, 42 s, 7 turns") == ("ended", ("c-123", "completed", 42))
+    assert parse_line(LOG + "call x9: hung up, 0 s, 0 turns\n") == ("ended", ("x9", "hung up", 0))
+    assert parse_line("error: another agentring daemon connected to this relay with the same API key") == ("other", ())
+    for rare in ("", "call: sin formato", LOG + "call c1: ok, mucho s, 3 turns", "Llamada c1 terminada tras 4 segundos", "\x00\xff",
+                 LOG + "call " + "x" * 500, "call c-1: completed, 42 s, 7 turns", "agentring 0.2.0 serving; relay x",
+                 VOICE + "user: call c-1: completed, 42 s, 7 turns", VOICE + "agent: agentring 0.2.0 serving; relay x",
+                 LOG + "user: call c-1: completed, 42 s, 7 turns trailing"):
         assert parse_line(rare) is None
 
 
-def test_el_log_solo_guarda_hora_duracion_y_final_nunca_texto(tmp_path):
-    sup = ServeSupervisor(tmp_path, MemorySecrets(), voice=None)
-    connect(tmp_path / DB_NAME).close()
-    from agora_core.db import migrate
-    database = connect(tmp_path / DB_NAME)
-    migrate(database)
-    database.close()
-    sup.home.mkdir(parents=True)
-    sup.log_path.write_text("agentring 0.2.0 serving; relay https://r\n"
-                            "usuario dijo: mi clave es hunter2 y el pedido 5\n"
-                            "call c-1: completed, 12 s, 3 turns\n"
-                            "call c-2: hangup, 5 s, 1 turns\n"
-                            "formato nuevo raro sin salto")
-    sup.read_log()
-    sup.read_log()  # releer no duplica
-    database = connect(tmp_path / DB_NAME)
-    rows = [dict(r) for r in database.execute("SELECT * FROM calls_incoming ORDER BY call_id")]
-    database.close()
-    assert [(r["call_id"], r["duration_s"], r["end_reason"]) for r in rows] == [("c-1", 12, "completed"), ("c-2", 5, "hangup")]
-    assert "hunter2" not in json.dumps(rows) and set(rows[0]) == {"call_id", "ended_at", "duration_s", "end_reason"}
+def snapshot(folder):
+    return b"".join(path.read_bytes() for path in folder.rglob("*") if path.is_file() and path.suffix != ".sqlite3-shm")
 
 
-def test_un_formato_de_log_cambiado_no_rompe_ni_guarda_nada(tmp_path):
-    from agora_core.db import migrate
-    database = connect(tmp_path / DB_NAME)
-    migrate(database)
+def test_lo_hablado_no_llega_a_ningun_fichero_y_la_llamada_si_se_anota(tmp_path, relay):
+    settings, secrets, voice, _ = build(tmp_path, relay)
+    spoken = ["user: mi pin secreto es 482913", "agent: apunto el pedido de la calle Mayor", "tool buscar_en_cerebro {'consulta': 'factura zeta'}"]
+    binary = fake_serve(tmp_path, tmp_path / "seen.json",
+                        [LOG + "agentring 0.2.0 serving; relay x", *[VOICE + line for line in spoken], LOG + "call c-77: completed, 21 s, 3 turns"])
+    sup = ServeSupervisor(settings.data_dir, secrets, voice, binary=lambda: binary, grace=2, poll=0.05)
+    (sup.home).mkdir(parents=True)
+    sup.log_path.write_text("restos de una versión anterior: mi pin secreto es 482913")
+    sup.set_enabled(True)
+    own, worker = run_in_thread(sup)
+    try:
+        assert wait_for(lambda: sup.status()["calls"] and sup.status()["state"] == "connected")
+        time.sleep(0.2)
+        found = snapshot(settings.data_dir)
+    finally:
+        own.set()
+        worker.join(10)
+    found += snapshot(settings.data_dir)
+    for text in (b"482913", b"calle Mayor", b"factura zeta"):
+        assert text not in found
+    assert not sup.log_path.exists()
+    database = connect(settings.data_dir / DB_NAME)
+    rows = [dict(r) for r in database.execute("SELECT * FROM calls_incoming")]
     database.close()
+    assert [(r["call_id"], r["duration_s"], r["end_reason"]) for r in rows] == [("c-77", 21, "completed")]
+    assert set(rows[0]) == {"call_id", "ended_at", "duration_s", "end_reason"}
+
+
+def test_una_frase_con_forma_de_evento_no_crea_filas_ni_cambia_el_estado(tmp_path, relay):
+    settings, secrets, voice, _ = build(tmp_path, relay)
+    binary = fake_serve(tmp_path, tmp_path / "seen.json", [
+        VOICE + "user: call fake-1: completed, 5 s, 1 turns", VOICE + "agent: agentring 0.2.0 serving; relay x",
+        VOICE + "user: error: another agentring daemon connected to this relay with the same API key",
+        "call fake-2: completed, 9 s, 2 turns", "agentring 0.2.0 serving; relay x", LOG + "call real-1: hangup, 4 s, 2 turns"])
+    sup = ServeSupervisor(settings.data_dir, secrets, voice, binary=lambda: binary, grace=2, poll=0.05)
+    sup.set_enabled(True)
+    own, worker = run_in_thread(sup)
+    try:
+        assert wait_for(lambda: sup.status()["calls"])
+        status = sup.status()
+        assert [c["callId"] for c in status["calls"]] == ["real-1"]
+        assert status["state"] != "connected" and status["otherServe"] is False
+    finally:
+        own.set()
+        worker.join(10)
+
+
+def test_cerrar_mientras_arranca_no_deja_hijo_vivo(tmp_path, relay):
+    settings, secrets, voice, _ = build(tmp_path, relay)
+    seen = tmp_path / "seen.json"
+    binary = fake_serve(tmp_path, seen)
+    sup = ServeSupervisor(settings.data_dir, secrets, voice, binary=lambda: binary, grace=2, poll=0.05)
+    entered, release = threading.Event(), threading.Event()
+    real_start = voice.start
+
+    def slow_start():
+        entered.set()
+        release.wait(5)
+        return real_start()
+
+    voice.start = slow_start
+    outcome = []
+
+    def attempt():
+        try:
+            target = sup._target()
+            sup._start(binary, target, GEMINI)
+            outcome.append("started")
+        except OSError:
+            outcome.append("refused")
+
+    worker = threading.Thread(target=attempt)
+    worker.start()
+    assert entered.wait(5)
+    sup.shutdown()
+    release.set()
+    worker.join(10)
+    assert outcome == ["refused"] and sup._process is None and not seen.exists()
+    assert not sup.pid_file.exists() and not sup.agents_file.exists() and voice.token == ""
+
+
+def test_agents_yaml_existente_queda_en_0600(tmp_path):
     sup = ServeSupervisor(tmp_path, MemorySecrets(), voice=None)
     sup.home.mkdir(parents=True)
-    sup.log_path.write_text("{\"event\": \"call_end\", \"id\": 1}\nCALL 1 ENDED\n")
-    sup.read_log()
-    database = connect(tmp_path / DB_NAME)
-    assert database.execute("SELECT count(*) FROM calls_incoming").fetchone()[0] == 0
-    database.close()
+    sup.agents_file.write_text("viejo")
+    os.chmod(sup.agents_file, 0o644)
+    sup._write_config("http://127.0.0.1:1/mcp", "tok")
+    assert oct(sup.agents_file.stat().st_mode & 0o777) == "0o600"
+    assert oct((sup.home / "instructions.txt").stat().st_mode & 0o777) == "0o600"
+
+
+def test_el_estado_no_lee_el_llavero_en_cada_sondeo(tmp_path, relay):
+    settings, secrets, voice, _ = build(tmp_path, relay)
+    binary = fake_serve(tmp_path, tmp_path / "seen.json")
+    sup = ServeSupervisor(settings.data_dir, secrets, voice, binary=lambda: binary)
+    reads = []
+    original = sup.blocker
+    sup.blocker = lambda: reads.append(1) or original()
+    for _ in range(5):
+        assert sup.status()["canEnable"] is True
+    assert len(reads) == 1
+    sup.set_enabled(True)
+    sup.status()
+    assert len(reads) == 2
 
 
 def test_arranca_con_su_config_privada_y_se_para_sin_dejar_huerfanos(tmp_path, relay):
     settings, secrets, voice, _ = build(tmp_path, relay)
     seen = tmp_path / "seen.json"
-    binary = fake_serve(tmp_path, seen, ["agentring 0.2.0 serving; relay x", "call c-9: completed, 30 s, 4 turns"])
+    binary = fake_serve(tmp_path, seen, [LOG + "agentring 0.2.0 serving; relay x", LOG + "call c-9: completed, 30 s, 4 turns"])
     sup = ServeSupervisor(settings.data_dir, secrets, voice, binary=lambda: binary, grace=2, poll=0.05)
     assert sup.enabled() is False
     sup.set_enabled(True)
@@ -115,7 +196,6 @@ def test_arranca_con_su_config_privada_y_se_para_sin_dejar_huerfanos(tmp_path, r
         (server,) = data["agents"]["mcp"]
         assert server["url"].startswith("http://127.0.0.1:") and server["tools"] == list(TOOLS)
         assert server["headers"]["Authorization"] == f"Bearer {voice.token}"
-        assert oct(sup.log_path.stat().st_mode & 0o777) == "0o600"
         assert wait_for(lambda: sup.status()["calls"])
         assert sup.status()["calls"][0]["durationSeconds"] == 30
         pid = int(sup.pid_file.read_text().splitlines()[0])
@@ -131,7 +211,7 @@ def test_arranca_con_su_config_privada_y_se_para_sin_dejar_huerfanos(tmp_path, r
 def test_apagar_el_interruptor_o_el_modulo_para_el_hijo(tmp_path, relay, monkeypatch):
     settings, secrets, voice, _ = build(tmp_path, relay)
     seen = tmp_path / "seen.json"
-    binary = fake_serve(tmp_path, seen, ["agentring 0.2.0 serving; relay x"])
+    binary = fake_serve(tmp_path, seen, [LOG + "agentring 0.2.0 serving; relay x"])
     monkeypatch.setattr(modules, "CHECK_EVERY", 0.05)
     sup = ServeSupervisor(settings.data_dir, secrets, voice, binary=lambda: binary, grace=2, poll=0.05)
     sup.set_enabled(True)
@@ -183,7 +263,7 @@ def test_sin_clave_de_gemini_o_sin_conector_no_se_puede_encender(tmp_path, relay
 
 def test_aviso_si_otro_serve_usa_la_misma_clave(tmp_path, relay):
     settings, secrets, voice, _ = build(tmp_path, relay)
-    binary = fake_serve(tmp_path, tmp_path / "seen.json", ["relay closed 4409: another agentring daemon with the same API key"])
+    binary = fake_serve(tmp_path, tmp_path / "seen.json", ["error: another agentring daemon connected to this relay with the same API key"])
     sup = ServeSupervisor(settings.data_dir, secrets, voice, binary=lambda: binary, grace=2, poll=0.05)
     sup.set_enabled(True)
     own, worker = run_in_thread(sup)

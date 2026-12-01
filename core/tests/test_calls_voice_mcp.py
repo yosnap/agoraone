@@ -1,6 +1,7 @@
 """El MCP de la voz de las llamadas entrantes: cuatro herramientas, loopback, token por arranque y solo notas normales."""
 
 import asyncio
+import json
 import socket
 import time
 
@@ -117,3 +118,17 @@ def test_la_herramienta_devuelve_error_si_se_pasa_del_tope(folder):
         call(server, "proponer_devolver_llamada", {"motivo": f"m{n}"})
     with pytest.raises(Exception):  # noqa: B017 - ToolError
         call(server, "proponer_devolver_llamada", {"motivo": "una más"})
+
+
+def test_buscar_y_leer_nota_no_devuelven_lineas_con_pinta_de_clave(folder):
+    from agora_core.index import Note, upsert_notes  # noqa: PLC0415
+    secret = "contrase" + "ña: abc12345xyz"
+    connection = connect(folder / DB_NAME)
+    upsert_notes(connection, SOURCE, "Vault", [Note(ref(9), "Accesos del hosting", "", "r", "x", f"Datos del hosting del cliente.\n{secret}\nRenovación en marzo.")])
+    connection.close()
+    server = build_server(Brain(folder, embedder=None), folder / DB_NAME)
+    found = call(server, "buscar_en_cerebro", {"consulta": "hosting cliente"})
+    note = call(server, "leer_nota", {"source": SOURCE, "ref": ref(9)})
+    text = json.loads(note.content[0].text)["text"]
+    assert "hosting" in text and "Renovación" in text
+    assert "abc12345xyz" not in str(found) and "abc12345xyz" not in str(note)
