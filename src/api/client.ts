@@ -16,10 +16,11 @@ export const sessionReady = new Promise<void>(resolve => { sessionSettled = reso
 /** An error answered by the backend, with its HTTP status (409 means the data changed meanwhile). */
 export class ApiError extends Error { constructor(message: string, public status: number, public data?: Record<string, unknown>) { super(message); } }
 /** The backend's own message; a JSON or body without one says the status instead of blaming an offline backend. */
-function errorText(data: { error?: unknown; detail?: unknown }, status: number) {
-  if (typeof data.error === 'string' && data.error) return data.error;
-  if (typeof data.detail === 'string' && data.detail) return data.detail;
-  return status >= 502 && status <= 504 ? 'El backend no está disponible.' : `El backend respondió con un error (${status}).`;
+function errorText(data: { error?: unknown; detail?: unknown } | null, status: number) {
+  if (typeof data?.error === 'string' && data.error) return data.error;
+  if (typeof data?.detail === 'string' && data.detail) return data.detail;
+  // Without a JSON body (the dev proxy with the server down answers a bare 500) the backend is not there.
+  return !data || (status >= 502 && status <= 504) ? 'El backend no está disponible.' : `El backend respondió con un error (${status}).`;
 }
 export async function request<T>(path: string, body?: unknown, method = body ? 'POST' : 'GET'): Promise<T> {
   const response = await fetch(`/api${path}`, {
@@ -28,8 +29,9 @@ export async function request<T>(path: string, body?: unknown, method = body ? '
     body: body ? JSON.stringify(body) : undefined,
   });
   if (response.status === 204) return undefined as T;  // no body (e.g. the log accepting an entry)
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError(errorText(data, response.status), response.status, data);
+  const parsed = await response.json().catch(() => null);
+  const data = parsed ?? {};
+  if (!response.ok) throw new ApiError(errorText(parsed, response.status), response.status, data);
   return data;
 }
 /** Trades the access token from the link (#acceso=…) for this browser's cookie, then removes it from the address bar. */
