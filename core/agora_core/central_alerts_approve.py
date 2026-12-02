@@ -12,7 +12,7 @@ import sqlite3
 import subprocess
 from datetime import UTC, datetime, timedelta
 
-from . import central_views, orca_bots, orca_launch
+from . import central_views, modules, orca_bots, orca_launch
 from .db import now, transaction
 
 TOKEN_MINUTES = 30
@@ -66,15 +66,21 @@ def _hash(token: str, key: str, print_: str) -> str:
     return hashlib.sha256(f"{token}|{key}|{print_}".encode()).hexdigest()
 
 
-def issue_token(connection: sqlite3.Connection, key: str) -> str | None:
+def _columns(channel: str) -> tuple[str, str]:
+    """Each phone channel keeps its own token, so one channel never cancels the other's."""
+    return ("telegram_token_hash", "telegram_token_expires_at") if channel == "telegram" else ("token_hash", "token_expires_at")
+
+
+def issue_token(connection: sqlite3.Connection, key: str, channel: str = "agentring") -> str | None:
     """A new one-time token for a channel, bound to this alert and to its errand; None when there is nothing to approve."""
+    hash_column, expires_column = _columns(channel)
     with transaction(connection):
         row = connection.execute("SELECT state, fingerprint FROM central_alert_watch WHERE key = ? AND closed_at IS NULL", (key,)).fetchone()
         if not row or row["state"] != "ready":
             return None
         token = secrets.token_urlsafe(9)
         expires = (datetime.now(UTC) + timedelta(minutes=TOKEN_MINUTES)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        connection.execute("UPDATE central_alert_watch SET token_hash = ?, token_expires_at = ? WHERE key = ?", (_hash(token, key, row["fingerprint"]), expires, key))
+        connection.execute(f"UPDATE central_alert_watch SET {hash_column} = ?, {expires_column} = ? WHERE key = ?", (_hash(token, key, row["fingerprint"]), expires, key))
     return token
 
 
@@ -98,17 +104,19 @@ def approve(connection: sqlite3.Connection, key: str, token: str | None, channel
             if not seen or not secrets.compare_digest(seen, row["fingerprint"] or ""):
                 raise ApprovalError("El encargo cambió desde que lo viste: revísalo de nuevo.")
         else:
-            if not central_alerts_watch.settings(connection)["enabled"]:
+            config = central_alerts_watch.settings(connection)
+            if not config["enabled"] or (channel == "telegram" and not (config["telegram"] and modules.state(connection)["telegram"])):
                 raise ApprovalError("La regla de alertas críticas está apagada: apruébalo desde la pantalla.")
-            expired = not row["token_expires_at"] or row["token_expires_at"] < now()
-            if not token or not row["token_hash"] or expired or not secrets.compare_digest(_hash(token, key, row["fingerprint"]), row["token_hash"]):
+            hash_column, expires_column = _columns(channel)
+            expired = not row[expires_column] or row[expires_column] < now()
+            if not token or not row[hash_column] or expired or not secrets.compare_digest(_hash(token, key, row["fingerprint"]), row[hash_column]):
                 raise ApprovalError("La aprobación no es válida o caducó.")
         if central_alerts_route._private(connection, errand.get("project"), errand.get("client")):
             refusal = "Ahora es privado o solo en este Mac: no se envía, queda como aviso."
-            connection.execute("UPDATE central_alert_watch SET state = 'notice', reason = ?, token_hash = NULL, token_expires_at = NULL WHERE key = ?", (refusal, key))
+            connection.execute("UPDATE central_alert_watch SET state = 'notice', reason = ?, token_hash = NULL, token_expires_at = NULL, telegram_token_hash = NULL, telegram_token_expires_at = NULL WHERE key = ?", (refusal, key))
             log(connection, "privada", row["kind"], "denied")
         else:
-            connection.execute("UPDATE central_alert_watch SET state = 'sending', token_hash = NULL, token_expires_at = NULL, channel = ?, approved_at = ? WHERE key = ?",
+            connection.execute("UPDATE central_alert_watch SET state = 'sending', token_hash = NULL, token_expires_at = NULL, telegram_token_hash = NULL, telegram_token_expires_at = NULL, channel = ?, approved_at = ? WHERE key = ?",
                                (channel, now(), key))
             log(connection, "aprobada", row["kind"])
     if refusal:
@@ -136,7 +144,7 @@ def dismiss(connection: sqlite3.Connection, key: str) -> bool:
         row = connection.execute("SELECT kind FROM central_alert_watch WHERE key = ? AND state IN ('ready', 'notice', 'failed')", (key,)).fetchone()
         if not row:
             return False
-        connection.execute("UPDATE central_alert_watch SET state = 'dismissed', token_hash = NULL, token_expires_at = NULL WHERE key = ?", (key,))
+        connection.execute("UPDATE central_alert_watch SET state = 'dismissed', token_hash = NULL, token_expires_at = NULL, telegram_token_hash = NULL, telegram_token_expires_at = NULL WHERE key = ?", (key,))
         log(connection, "descartada", row["kind"])
     return True
 

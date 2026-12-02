@@ -14,6 +14,7 @@ import re
 import secrets
 import sqlite3
 import subprocess
+import time
 from datetime import UTC, datetime, timedelta
 
 from . import agentring_outbound, alerts, calls_log, calls_rules, modules, orca_bots, orca_launch, telegram_transport
@@ -32,6 +33,21 @@ UNKNOWN = "Ya no vale: ábrelo en AgoraOne."
 UNSURE = "No se pudo confirmar el envío: míralo en Orca antes de repetirlo."
 FAILED = "No se pudo enviar ahora: puedes aprobarlo desde AgoraOne."
 log = logging.getLogger("agora.telegram")
+STRANGER_WINDOW = 3600
+_LAST: dict[tuple[str, object], float] = {}
+
+
+def _quiet_step(connection: sqlite3.Connection, step: str, chat_id: object, kind: str = "mensaje") -> None:
+    """A stranger's (or ignored) message: one log row per chat, kind of event and hour, so a flood cannot fill the log."""
+    moment = time.monotonic()
+    key = (step, chat_id if isinstance(chat_id, int) else None)
+    if key in _LAST and moment - _LAST[key] < STRANGER_WINDOW:
+        return
+    if len(_LAST) >= 256:
+        for old in [k for k, v in _LAST.items() if moment - v >= STRANGER_WINDOW] or [next(iter(_LAST))]:
+            del _LAST[old]
+    _LAST[key] = moment
+    _step(connection, step, kind, "denied")
 
 
 def _active(connection: sqlite3.Connection) -> bool:
@@ -123,7 +139,7 @@ def notify(connection: sqlite3.Connection, transport, at: datetime | None = None
         text, buttons = _texts(connection, row)
         data = None
         if buttons:
-            token = approval.issue_token(connection, row["key"])
+            token = approval.issue_token(connection, row["key"], "telegram")
             if token:
                 ref = secrets.token_urlsafe(6)
                 data = [("Aprobar", f"a:{ref}:{token}"), ("Descartar", f"d:{ref}:{token}")]
@@ -148,7 +164,7 @@ def notify(connection: sqlite3.Connection, transport, at: datetime | None = None
 
 def _failed(connection: sqlite3.Connection, row: sqlite3.Row, why: str) -> None:
     """A failed send: the token is dropped and it is tried again on the next pass, up to MAX_TRIES."""
-    connection.execute("UPDATE central_alert_watch SET telegram_tries = telegram_tries + 1, telegram_ref = NULL, token_hash = NULL, token_expires_at = NULL WHERE key = ?", (row["key"],))
+    connection.execute("UPDATE central_alert_watch SET telegram_tries = telegram_tries + 1, telegram_ref = NULL, telegram_token_hash = NULL, telegram_token_expires_at = NULL WHERE key = ?", (row["key"],))
     if row["telegram_tries"] + 1 >= MAX_TRIES:
         connection.execute("UPDATE central_alert_watch SET telegram_notified_at = ? WHERE key = ?", (now(), row["key"]))
     calls_log.record(connection, RULE, "message", "failed", telegram_transport.scrub(why)[:100])
@@ -159,7 +175,7 @@ def _pair(connection: sqlite3.Connection, transport, chat_id: int, user_id: int,
     """A private chat sends the code: it is paired on an exact, unexpired match; wrong codes are limited."""
     row = link(connection)
     if not code_pending(connection):
-        _step(connection, "telegram-ignorado", "sin-codigo", "denied")
+        _quiet_step(connection, "telegram-ignorado", chat_id, "sin-codigo")
         return
     given = re.sub(r"^/start\s+", "", text.strip())
     if given.isascii() and secrets.compare_digest(_hash_code(given), row["code_hash"]):
@@ -199,7 +215,7 @@ def _button(connection: sqlite3.Connection, transport, query: dict, runner, secr
     sender, message = (query.get("from") or {}).get("id"), query.get("message") or {}
     chat_id, message_id, callback_id = (message.get("chat") or {}).get("id"), message.get("message_id"), str(query.get("id") or "")
     if mine["chat_id"] is None or sender != mine["user_id"] or chat_id != mine["chat_id"]:
-        _step(connection, "telegram-boton-ajeno", "boton", "denied")
+        _quiet_step(connection, "telegram-boton-ajeno", chat_id, "boton")
         return  # a stranger's press gets no answer at all
     found = BUTTON_DATA.fullmatch(str(query.get("data") or ""))
     row = connection.execute("SELECT * FROM central_alert_watch WHERE telegram_ref = ?", (found.group(2),)).fetchone() if found else None
@@ -230,8 +246,8 @@ def _decide(connection: sqlite3.Connection, row: sqlite3.Row, action: str, token
 
 
 def _valid_token(connection: sqlite3.Connection, row: sqlite3.Row, token: str) -> bool:
-    expired = not row["token_expires_at"] or row["token_expires_at"] < now()
-    return bool(row["token_hash"] and not expired and secrets.compare_digest(approval._hash(token, row["key"], row["fingerprint"]), row["token_hash"]))
+    expired = not row["telegram_token_expires_at"] or row["telegram_token_expires_at"] < now()
+    return bool(row["telegram_token_hash"] and not expired and secrets.compare_digest(approval._hash(token, row["key"], row["fingerprint"]), row["telegram_token_hash"]))
 
 
 def handle_update(connection: sqlite3.Connection, transport, update: dict, runner=subprocess.run, secrets_store=None) -> None:
@@ -246,17 +262,22 @@ def handle_update(connection: sqlite3.Connection, transport, update: dict, runne
     chat, sender = message.get("chat") or {}, message.get("from") or {}
     mine = link(connection)
     if mine["chat_id"] is not None:
-        _step(connection, "telegram-mensaje-ignorado" if chat.get("id") == mine["chat_id"] and sender.get("id") == mine["user_id"] else "telegram-mensaje-ajeno", "mensaje", "denied")
+        _quiet_step(connection, "telegram-mensaje-ignorado" if chat.get("id") == mine["chat_id"] and sender.get("id") == mine["user_id"] else "telegram-mensaje-ajeno", chat.get("id"))
         return
     if chat.get("type") == "private" and isinstance(chat.get("id"), int) and isinstance(sender.get("id"), int) and isinstance(message.get("text"), str):
         _pair(connection, transport, chat["id"], sender["id"], message["text"])
     else:
-        _step(connection, "telegram-mensaje-ajeno", "mensaje", "denied")
+        _quiet_step(connection, "telegram-mensaje-ajeno", chat.get("id"))
+
+
+def _listening(connection: sqlite3.Connection) -> bool:
+    """Only a paired chat that can approve, or a pairing code that is waiting, justify calling Telegram at all."""
+    return bool((_active(connection) and paired(connection)) or code_pending(connection))
 
 
 def poll(connection: sqlite3.Connection, transport, wait: int = 0, runner=subprocess.run, secrets_store=None) -> int:
     """One long poll: the offset is saved before each update is handled, so none is processed twice. Returns the updates read."""
-    if not modules.state(connection)["telegram"] or not (_active(connection) or code_pending(connection)):
+    if not modules.state(connection)["telegram"] or not _listening(connection):
         return 0
     offset = link(connection)["update_offset"]
     updates = transport.get_updates(offset, wait)
@@ -280,7 +301,7 @@ def run(own, connect, make_transport, secrets_store=None) -> None:
         try:
             connection = connect()
             try:
-                transport = make_transport() if (_active(connection) or code_pending(connection)) else None
+                transport = make_transport() if _listening(connection) else None
                 if transport is not None:
                     notify(connection, transport)
                     poll(connection, transport, POLL_SECONDS, secrets_store=secrets_store)
@@ -291,3 +312,4 @@ def run(own, connect, make_transport, secrets_store=None) -> None:
             log.warning("telegram: fallo del sondeo (%s)", type(error).__name__)
             wait = 30
         own.wait(wait)
+    getattr(make_transport, "close", lambda: None)()

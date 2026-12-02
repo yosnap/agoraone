@@ -64,6 +64,9 @@ class TelegramTransport:
         self._token = token
         self._client = client or httpx.Client(timeout=TIMEOUT + POLL_SECONDS, follow_redirects=False, verify=tls.client_context())
 
+    def close(self) -> None:
+        self._client.close()
+
     def _call(self, method: str, payload: dict | None = None, timeout: float = TIMEOUT):
         try:
             response = self._client.post(f"{HOST}/bot{self._token}/{method}", json=payload or {}, timeout=timeout)
@@ -99,7 +102,20 @@ class TelegramTransport:
 
 def make(secrets) -> Callable[[], Transport | None]:
     """Fábrica para los hilos: devuelve el transporte si hay token; None si falta."""
+    held: dict = {"token": None, "transport": None}
+
+    def close() -> None:
+        if held["transport"] is not None:
+            held["transport"].close()
+        held["token"] = held["transport"] = None
+
     def build() -> Transport | None:
+        """Reuses the client while the token is the same; a changed or removed token closes the old one."""
         token = read(secrets)
-        return TelegramTransport(token) if token else None
+        if token != held["token"]:
+            close()
+            if token:
+                held["token"], held["transport"] = token, TelegramTransport(token)
+        return held["transport"]
+    build.close = close
     return build

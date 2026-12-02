@@ -119,7 +119,7 @@ def test_expired_token_sends_nothing(database, monkeypatch):
     orca = setup(database, monkeypatch)
     fake = Fake()
     bot.notify(database, fake, DAY)
-    database.execute("UPDATE central_alert_watch SET token_expires_at = '2020-01-01T00:00:00Z'")
+    database.execute("UPDATE central_alert_watch SET telegram_token_expires_at = '2020-01-01T00:00:00Z'")
     database.commit()
     press(fake, fake.sent[0]["buttons"][0][1])
     bot.poll(database, fake, 0, orca)

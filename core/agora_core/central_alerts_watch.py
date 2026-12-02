@@ -104,7 +104,7 @@ def poll(connection: sqlite3.Connection, secrets, runner=subprocess.run) -> int:
     for key, row in known.items():
         if key not in listed and row["closed_at"] is None:
             with transaction(connection):
-                connection.execute("UPDATE central_alert_watch SET closed_at = ?, token_hash = NULL, token_expires_at = NULL, "
+                connection.execute("UPDATE central_alert_watch SET closed_at = ?, token_hash = NULL, token_expires_at = NULL, telegram_token_hash = NULL, telegram_token_expires_at = NULL, "
                                    "state = CASE WHEN state IN ('ready', 'notice', 'failed') THEN 'closed' ELSE state END WHERE key = ?", (now(), key))
     return fresh
 
