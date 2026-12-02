@@ -46,3 +46,15 @@ test('encender la regla de alertas críticas de Central envía solo esa regla y 
 test('el selector del agente ofrece Claude Code y Codex', () => {
   assert.deepEqual(launchOptions, [{ value: 'claude', label: 'Claude Code' }, { value: 'codex', label: 'Codex' }]);
 });
+
+test('el registro de Llamadas se pide por páginas', async () => {
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    urls.push(url);
+    return new Response(JSON.stringify({ rows: [], page: 2, pages: 3, total: 25 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+  const { getCallsLog } = await import('../api/core');
+  const found = await getCallsLog(2);
+  assert.deepEqual(urls, ['/api/core/calls/log?page=2']);
+  assert.equal(found.pages, 3);
+});
