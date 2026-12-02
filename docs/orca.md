@@ -138,3 +138,11 @@ proyectos y sigue los flujos y normas de cada repositorio.
 - `POST /orca/bots/preview` y `POST /orca/bots/follow`: vista previa (token de un solo uso, 15 min).
   `POST /orca/bots/send`: el envío.
 - `GET /orca/bots/requests`: encargos y respuestas (lee el buzón como mucho cada 10 s si algo espera).
+
+## Asignar una alerta de Central a mano
+
+Desde la Bandeja y desde Central > Alertas, «Asignar a…» elige el destino de una sola alerta sin tocar los Ajustes: un bot de Orca, un agente nuevo (Claude Code o Codex, solo si el repositorio está registrado en Orca) o, sin Orca, «Crear issue» (el botón «Crear la issue», con el `gh` del usuario) y «Abrir en VS Code» (`code <carpeta>` sin shell, solo si `code` está instalado; copia el encargo al portapapeles y no arranca ningún agente).
+
+- `POST /central/alerts-watch/{key}/assign` congela el encargo con su huella y devuelve el texto exacto; se envía con la aprobación de siempre (`approve`, desde la pantalla). Un destino inválido da 400; lo privado o «solo en este Mac» se rechaza (409) y sigue en aviso.
+- Los avisos (nivel distinto de `critical`) se leen de Central a demanda y se asignan solo en pantalla: nunca llegan a Telegram ni a agentring. Las asignaciones a issue o VS Code tampoco preguntan nada al móvil.
+- El texto de la alerta es dato en todos los destinos.

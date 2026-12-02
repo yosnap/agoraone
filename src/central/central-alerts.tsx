@@ -2,6 +2,7 @@ import { getCentralView } from '../api/central';
 import type { Section } from '../shell/shell-state';
 import { Loading } from '../ui/load-state';
 import { CentralProblem } from './central-connect';
+import { CentralAlertAssign } from './central-alert-assign';
 import { OpenInCentral } from './open-in-central';
 import { dateLabel, useCentralRead, viewKey } from './use-central-view';
 
@@ -22,7 +23,7 @@ export function CentralAlerts({ discreet, onOpen }: { discreet: boolean; onOpen:
       <td><strong>{alert.title ?? '—'}</strong></td>
       <td>{alert.detail ?? ''}</td>
       <td className="central-date">{dateLabel(alert.at)}</td>
-      <td className="central-row-actions"><OpenInCentral page="alertas" discreet={discreet}/></td>
+      <td className="central-row-actions"><OpenInCentral page="alertas" discreet={discreet}/>{alert.key && <CentralAlertAssign alertKey={alert.key}/>}</td>
     </tr>)}</tbody>
   </table>;
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { approveLabel, approveNote, canApprove, settledText, isNoticeOnly, type WatchedAlert } from '../api/central-alerts';
+import { assignOptions, canAssign, approveLabel, approveNote, canApprove, settledText, isNoticeOnly, type WatchedAlert } from '../api/central-alerts';
 
 const base = { key: 'abc', kind: 'web', name: 'Web caída', state: 'pending', reason: null, since: '2026-12-02T08:00:00Z' };
 const withErrand = { ...base, errand: { bot: 'Webs', project: 'Acme', repo: 'acme/web', subject: 'Arreglar', body: 'texto' } } as WatchedAlert;
@@ -39,4 +39,22 @@ test('una alerta ya resuelta no ofrece aprobar y muestra su motivo o estado', ()
   for (const state of ['sent', 'failed', 'unsure']) assert.equal(canApprove({ ...fromCore, state }), false);
   assert.equal(settledText({ ...fromCore, state: 'failed', reason: 'Orca no respondió' }), 'Orca no respondió');
   assert.match(settledText({ ...fromCore, state: 'sent' }), /enviÃ³|envió/);
+});
+
+const issue = { ...base, state: 'ready', screenOnly: true, errand: { mode: 'issue', bot: 'Crear issue', project: 'Acme', repo: 'acme/web', subject: 's', body: 'b' } } as WatchedAlert;
+const vscode = { ...issue, errand: { ...issue.errand!, mode: 'vscode', bot: 'VS Code' } } as WatchedAlert;
+
+test('crear issue y abrir en VS Code nombran su botón y no hablan de bots', () => {
+  assert.equal(approveLabel(issue), 'Crear la issue');
+  assert.match(approveNote(issue), /acme\/web/);
+  assert.equal(approveLabel(vscode), 'Abrir en VS Code y copiar el encargo');
+  assert.match(approveNote(vscode), /portapapeles/);
+  assert.doesNotMatch(approveNote(vscode), /bot/);
+});
+
+test('«Asignar a…» ofrece bots, agentes nuevos, issue y VS Code, y no se asigna lo ya enviado', () => {
+  const values = assignOptions([{ id: 'b1', name: 'Webs' }]).map(option => option.value);
+  assert.deepEqual(values, ['bot:b1', 'agent:claude', 'agent:codex', 'issue', 'vscode']);
+  assert.equal(canAssign(issue), true);
+  assert.equal(canAssign({ ...issue, state: 'sent' }), false);
 });
