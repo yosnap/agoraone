@@ -34,13 +34,18 @@ def safe_name(value, fallback: str = "") -> str:
     return approve._data(" ".join(value.split()), 120) or fallback
 
 
-def _bot(settings: dict, kind: str, bots: list[dict]) -> dict | None:
+def _bot(settings: dict, kind: str, runner) -> dict | None:
+    """The active bot chosen for this type, or None (no bot chosen, or the one chosen is paused or gone)."""
     wanted = settings["serverBot"] if kind in SERVER_KINDS else settings["bots"].get(kind)
-    return next(({"id": b["id"], "name": b["name"]} for b in bots if b["id"] == wanted and not b["paused"]), None) if wanted else None
+    if not wanted:
+        return None
+    return next(({"id": b["id"], "name": b["name"]} for b in orca_bots.bots(runner) if b["id"] == wanted and not b["paused"]), None)
 
 
 def route(connection: sqlite3.Connection, target: central_api.Connection, alert: dict, settings: dict, runner=subprocess.run) -> dict:
-    """{mode: 'errand', bot, client, project, repo} or {mode: 'notice', reason}."""
+    """{mode: 'errand', bot, client, project, repo}, {mode: 'launch', agent, client, project, repo} or {mode: 'notice', reason}.
+    A chosen active bot always wins; without one a project whose repository is in Orca gets a new workspace with the agent
+    of the settings; a server never launches."""
     kind, href = alert.get("kind"), alert.get("href")
     if kind not in PROJECT_KINDS + SERVER_KINDS or not isinstance(href, str):
         return notice(NO_TARGET)
@@ -48,12 +53,12 @@ def route(connection: sqlite3.Connection, target: central_api.Connection, alert:
     if not matched:
         return notice(NO_TARGET)
     try:
-        bots = orca_bots.bots(runner)
-        bot = _bot(settings, kind, bots)
-        if not bot:
-            return notice("No hay un bot de Orca elegido para este tipo de alerta.")
-        orca_bots.handle(connection, runner)
+        bot = _bot(settings, kind, runner)
+        if bot:
+            orca_bots.handle(connection, runner)
         if kind in SERVER_KINDS:
+            if not bot:
+                return notice("No hay un bot de Orca elegido para este tipo de alerta.")
             return {"mode": "errand", "bot": bot, "client": "", "project": safe_name(alert.get("title"), "alerta"), "repo": ""}
         record = central_api.request(target, "GET", central_views.ITEM_PATHS["proyectos"].format(id=matched.group(1)), None)
         name = record.get("name") if isinstance(record, dict) and isinstance(record.get("name"), str) else safe_name(alert.get("title"), "alerta")
@@ -67,7 +72,10 @@ def route(connection: sqlite3.Connection, target: central_api.Connection, alert:
             return notice("El proyecto no tiene un repositorio de GitHub en Central.")
         if repo.lower() not in orca_launch.projects(runner):
             return notice("El repositorio del proyecto no está registrado en Orca.")
-        return {"mode": "errand", "bot": bot, "client": safe_name(client), "project": safe_name(name, "alerta"), "repo": repo}
+        found = {"client": safe_name(client), "project": safe_name(name, "alerta"), "repo": repo}
+        if bot:
+            return {"mode": "errand", "bot": bot, **found}
+        return {"mode": "launch", "agent": settings.get("launchAgent", "claude"), **found}
     except (orca_launch.OrcaError, central_api.CentralApiError):
         return notice("No se pudo preparar el encargo: Orca o Central no respondieron o falta el buzón de AgoraOne.")
 

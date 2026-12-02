@@ -1,6 +1,6 @@
 """Alertas críticas de Central en la Bandeja y sus ajustes (todo apagado por defecto).
 
-- `GET/PUT /central/alerts-watch/settings`: regla, intervalo, bots de Orca por tipo, bot de servidores y «saltar el silencio».
+- `GET/PUT /central/alerts-watch/settings`: regla, intervalo, bots de Orca por tipo, bot de servidores, agente de «Arreglar con…» y «saltar el silencio».
 - `GET /central/alerts-watch`: la lista para la Bandeja; nunca el `href`, el detalle en bruto ni un token.
 - `POST /central/alerts-watch/{key}/approve|dismiss`: desde la pantalla el que aprueba es el usuario al pulsar.
 Con el módulo Central apagado, 404."""
@@ -41,6 +41,7 @@ class SettingsIn(BaseModel):
     serverBot: str | None = Field(default=None, max_length=64)
     skipQuiet: StrictBool | None = None
     telegram: StrictBool | None = None
+    launchAgent: str | None = Field(default=None, max_length=32)
 
 
 def central_alerts_router(settings: Settings) -> APIRouter:
@@ -78,6 +79,8 @@ def central_alerts_router(settings: Settings) -> APIRouter:
     @router.put("/central/alerts-watch/settings")
     async def put_settings(body: SettingsIn):
         changes = body.model_dump(exclude_unset=True)
+        if changes.get("launchAgent") is not None and changes["launchAgent"] not in orca_launch.AGENTS:
+            return JSONResponse({"error": "Agente desconocido: claude o codex."}, status_code=400)
 
         def write(connection):
             try:
@@ -103,7 +106,7 @@ def central_alerts_router(settings: Settings) -> APIRouter:
                 return JSONResponse({"error": str(error)}, status_code=409)
             except orca_launch.OrcaError as error:
                 return JSONResponse({"error": str(error)}, status_code=502)
-            return {"bot": sent["bot"], "state": "sent"}
+            return {"bot": sent["bot"], "state": "sent", "mode": sent.get("mode", "errand")}
         return await db(send)
 
     @router.post("/central/alerts-watch/{key}/dismiss")

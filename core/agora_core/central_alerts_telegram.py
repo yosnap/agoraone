@@ -105,8 +105,7 @@ def _texts(connection: sqlite3.Connection, row: sqlite3.Row) -> tuple[str, bool]
         return agentring_outbound.central_alert_notice(row["kind"], name, private=True), False
     if row["state"] != "ready" or not errand:
         return agentring_outbound.central_alert_notice(row["kind"], name), False
-    bot = routing.safe_name(errand["bot"]["name"], "el bot")
-    return f"{agentring_outbound.GENERIC_ALERT}. {approval.short_phrase(row['kind'], name, bot)}", True
+    return f"{agentring_outbound.GENERIC_ALERT}. {approval.phone_phrase(row['kind'], name, errand)}", True
 
 
 def _head(row: sqlite3.Row) -> str:
@@ -242,7 +241,7 @@ def _decide(connection: sqlite3.Connection, row: sqlite3.Row, action: str, token
         return UNSURE
     except orca_launch.OrcaError:
         return FAILED
-    return f"Enviado a {routing.safe_name((sent or {}).get('bot'), 'el bot')}."
+    return approval.done_text(sent)
 
 
 def _valid_token(connection: sqlite3.Connection, row: sqlite3.Row, token: str) -> bool:
