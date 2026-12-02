@@ -42,10 +42,11 @@ def _bot(settings: dict, kind: str, runner) -> dict | None:
     return next(({"id": b["id"], "name": b["name"]} for b in orca_bots.bots(runner) if b["id"] == wanted and not b["paused"]), None)
 
 
-def route(connection: sqlite3.Connection, target: central_api.Connection, alert: dict, settings: dict, runner=subprocess.run) -> dict:
+def route(connection: sqlite3.Connection, target: central_api.Connection, alert: dict, settings: dict, runner=subprocess.run, forced: dict | None = None) -> dict:
     """{mode: 'errand', bot, client, project, repo}, {mode: 'launch', agent, client, project, repo} or {mode: 'notice', reason}.
     A chosen active bot always wins; without one a project whose repository is in Orca gets a new workspace with the agent
-    of the settings; a server never launches."""
+    of the settings; a server never launches. `forced` (the user's own pick for this one alert, the settings untouched) is
+    {"bot": id}, {"agent": name}, {"issue": True} or {"vscode": True}."""
     kind, href = alert.get("kind"), alert.get("href")
     if kind not in PROJECT_KINDS + SERVER_KINDS or not isinstance(href, str):
         return notice(NO_TARGET)
@@ -53,7 +54,14 @@ def route(connection: sqlite3.Connection, target: central_api.Connection, alert:
     if not matched:
         return notice(NO_TARGET)
     try:
-        bot = _bot(settings, kind, runner)
+        local = next((k for k in ("issue", "vscode") if (forced or {}).get(k)), None)
+        if forced and not local and kind in SERVER_KINDS and "agent" in forced:
+            return notice("Un servidor solo se asigna a un bot de Orca.")
+        if local and kind in SERVER_KINDS:
+            return notice("Un servidor no tiene repositorio: asígnalo a un bot de Orca.")
+        bot = None if local or (forced and "agent" in forced) else _bot(forced and {"serverBot": forced["bot"], "bots": {kind: forced["bot"]}} or settings, kind, runner)
+        if forced and "bot" in forced and not bot:
+            return notice("El bot elegido no está disponible o está en pausa.")
         if bot:
             orca_bots.handle(connection, runner)
         if kind in SERVER_KINDS:
@@ -70,12 +78,14 @@ def route(connection: sqlite3.Connection, target: central_api.Connection, alert:
         repo = central.github_repo(record.get("repoUrl")) if isinstance(record, dict) and isinstance(record.get("repoUrl"), str) else None
         if not repo:
             return notice("El proyecto no tiene un repositorio de GitHub en Central.")
-        if repo.lower() not in orca_launch.projects(runner):
+        if not local and repo.lower() not in orca_launch.projects(runner):
             return notice("El repositorio del proyecto no está registrado en Orca.")
         found = {"client": safe_name(client), "project": safe_name(name, "alerta"), "repo": repo}
+        if local:
+            return {"mode": local, **found}
         if bot:
             return {"mode": "errand", "bot": bot, **found}
-        return {"mode": "launch", "agent": settings.get("launchAgent", "claude"), **found}
+        return {"mode": "launch", "agent": (forced or settings).get("agent") or settings.get("launchAgent", "claude"), **found}
     except (orca_launch.OrcaError, central_api.CentralApiError):
         return notice("No se pudo preparar el encargo: Orca o Central no respondieron o falta el buzón de AgoraOne.")
 

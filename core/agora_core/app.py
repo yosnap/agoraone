@@ -296,7 +296,7 @@ def create_app(
     app.include_router(inbox_router(settings, summary_health, secrets))
     app.include_router(fiscal_router(settings, secrets))
     app.include_router(central_router(settings, central_health, secrets))
-    app.include_router(central_alerts_router(settings))
+    app.include_router(central_alerts_router(settings, secrets))
     app.include_router(central_views_router(settings, secrets))
     app.include_router(central_write_router(settings, secrets))
     app.include_router(central_window_router(settings))

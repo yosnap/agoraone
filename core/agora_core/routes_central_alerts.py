@@ -6,6 +6,7 @@
 Con el módulo Central apagado, 404."""
 
 import re
+import subprocess
 from contextlib import contextmanager
 
 from fastapi import APIRouter
@@ -13,7 +14,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from . import central_alerts_approve as approval, central_alerts_watch as watch, modules, orca_bots, orca_launch
+from . import central_alerts_approve as approval, central_alerts_assign as assigning, central_alerts_watch as watch, central_api, modules, orca_bots, orca_launch
 from .db import DB_NAME, connect
 from .settings import Settings
 
@@ -24,6 +25,11 @@ KEY = re.compile(watch.KEY.pattern)
 class ApproveIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     fingerprint: str = Field(min_length=1, max_length=128)
+
+
+class AssignIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    destination: str = Field(min_length=1, max_length=80)
 
 
 class BotsIn(BaseModel):
@@ -44,7 +50,7 @@ class SettingsIn(BaseModel):
     launchAgent: str | None = Field(default=None, max_length=32)
 
 
-def central_alerts_router(settings: Settings) -> APIRouter:
+def central_alerts_router(settings: Settings, secrets=None) -> APIRouter:
     router = APIRouter()
 
     @contextmanager
@@ -106,8 +112,27 @@ def central_alerts_router(settings: Settings) -> APIRouter:
                 return JSONResponse({"error": str(error)}, status_code=409)
             except orca_launch.OrcaError as error:
                 return JSONResponse({"error": str(error)}, status_code=502)
-            return {"bot": sent["bot"], "state": "sent", "mode": sent.get("mode", "errand")}
+            return {"bot": sent["bot"], "state": "sent", "mode": sent.get("mode", "errand"), **({"message": sent["message"]} if sent.get("message") else {}),
+                    **({"url": sent["url"]} if sent.get("url") else {})}
         return await db(send)
+
+    @router.post("/central/alerts-watch/{key}/assign")
+    async def assign(key: str, body: AssignIn):
+        """The user's pick of destination for that one alert: the settings stay as they are. Returns the frozen errand to preview."""
+        if not KEY.fullmatch(key):
+            return JSONResponse({"error": "Alerta desconocida."}, status_code=404)
+
+        def freeze(connection):
+            target = central_api.connection_of(connection, secrets)
+            if target is None:
+                return JSONResponse({"error": "Central no está conectado."}, status_code=409)
+            try:
+                return {"alert": assigning.assign(connection, target, key, body.destination, subprocess.run)}
+            except assigning.AssignError as error:
+                return JSONResponse({"error": str(error)}, status_code=error.status)
+            except central_api.CentralApiError:
+                return JSONResponse({"error": "Central no respondió."}, status_code=502)
+        return await db(freeze)
 
     @router.post("/central/alerts-watch/{key}/dismiss")
     async def dismiss(key: str):
