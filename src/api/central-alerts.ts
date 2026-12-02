@@ -8,13 +8,14 @@ export type AlertBotKind = 'web' | 'ssl' | 'deps';
 export type AlertsWatchSettings = { enabled: boolean; minutes: number; bots: Partial<Record<AlertBotKind, string>>; serverBot: string | null;
   skipQuiet: boolean; available: { id: string; name: string }[]; problem: string | null };
 export type AlertsWatchSettingsIn = Partial<{ enabled: boolean; minutes: number; bots: Partial<Record<AlertBotKind, string | null>>; serverBot: string | null; skipQuiet: boolean }>;
-export type WatchedAlert = { key: string; kind: string; name: string; state: string; reason: string | null; since: string;
+export type WatchedAlert = { key: string; kind: string; name: string; state: string; reason: string | null; since: string; fingerprint: string | null;
   errand: { bot: string; project: string; repo: string; subject: string; body: string } | null };
 
 export const getAlertsWatchSettings = () => core<AlertsWatchSettings>('/central/alerts-watch/settings');
 export const saveAlertsWatchSettings = (changes: AlertsWatchSettingsIn) => core<AlertsWatchSettings>('/central/alerts-watch/settings', changes, 'PUT');
 export const getWatchedAlerts = () => core<{ alerts: WatchedAlert[] }>('/central/alerts-watch');
-export const approveAlert = (key: string) => core<{ bot: string; state: string }>(`/central/alerts-watch/${encodeURIComponent(key)}/approve`, {});
+/** The approval is bound to the errand the user saw: the core refuses it if the errand changed since (its fingerprint). */
+export const approveAlert = (key: string, fingerprint: string) => core<{ bot: string; state: string }>(`/central/alerts-watch/${encodeURIComponent(key)}/approve`, { fingerprint });
 export const dismissAlert = (key: string) => core<{ dismissed: boolean }>(`/central/alerts-watch/${encodeURIComponent(key)}/dismiss`, {});
 
 /** A card without an errand is only a notice: nothing can be sent for it. */

@@ -4,7 +4,10 @@ import { ModernSelect } from '../ui/modern-select';
 import { Loading, LoadError } from '../ui/load-state';
 
 const KINDS: { kind: AlertBotKind; label: string }[] = [{ kind: 'web', label: 'Webs' }, { kind: 'ssl', label: 'Certificados SSL' }, { kind: 'deps', label: 'Dependencias' }];
-const MINUTES = [2, 5, 10, 15, 30].map(value => ({ value: String(value), label: `Cada ${value} min` }));
+const MINUTE_CHOICES = [2, 5, 10, 15, 30];
+/** The saved interval is always an option, even when it is not one of the usual ones. */
+export const minutesOptions = (saved: number) => (MINUTE_CHOICES.includes(saved) ? MINUTE_CHOICES : [...MINUTE_CHOICES, saved].sort((a, b) => a - b))
+  .map(value => ({ value: String(value), label: `Cada ${value} min` }));
 const botOptions = (state: AlertsWatchSettings) => [{ value: '', label: 'Sin bot (solo aviso)' }, ...state.available.map(bot => ({ value: bot.id, label: bot.name }))];
 
 /** Settings › Alertas de Central: everything starts off. The rule only watches and prepares the errand; sending is always an approval. */
@@ -30,7 +33,7 @@ export function CentralAlertsSettingsCard() {
     {error && <LoadError message={error}/>}
     <label className="check"><input type="checkbox" checked={state.enabled} disabled={busy} onChange={event => void save({ enabled: event.target.checked })}/> Vigilar las alertas críticas</label>
     <div className="field-row">
-      <label className="field">Intervalo<ModernSelect value={String(state.minutes)} options={MINUTES} disabled={busy} onChange={value => void save({ minutes: Number(value) })}/></label>
+      <label className="field">Intervalo<ModernSelect value={String(state.minutes)} options={minutesOptions(state.minutes)} disabled={busy} onChange={value => void save({ minutes: Number(value) })}/></label>
     </div>
     <h3>Bot por tipo de alerta</h3>
     <div className="field-row">{KINDS.map(({ kind, label }) => <label key={kind} className="field">{label}

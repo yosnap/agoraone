@@ -32,7 +32,7 @@ export function CentralAlerts({ onNote }: { onNote: (text: string) => void }) {
   const act = async (work: () => Promise<unknown>, said: string) => {
     setBusy(true); setError('');
     try { await work(); onNote(said); load(); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo completar la acción.'); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo completar la acción.'); load(); }  // the errand may have changed: show the current one
     finally { setBusy(false); }
   };
   if (alerts.length === 0 && !error) return null;
@@ -40,7 +40,7 @@ export function CentralAlerts({ onNote }: { onNote: (text: string) => void }) {
     <h2>Alertas críticas de Central <span className="muted">· {alerts.length}</span></h2>
     {error && <LoadError message={error}/>}
     <ul className="inbox-cards">{alerts.map(alert => <CentralAlertCard key={alert.key} alert={alert} busy={busy}
-      onApprove={() => void act(() => approveAlert(alert.key), 'Encargo enviado al bot.')}
+      onApprove={() => void act(() => approveAlert(alert.key, alert.fingerprint ?? ''), 'Encargo enviado al bot.')}
       onDismiss={() => void act(() => dismissAlert(alert.key), 'Alerta descartada.')}/>)}</ul>
   </div>;
 }

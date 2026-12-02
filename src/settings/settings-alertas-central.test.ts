@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { saveAlertsWatchSettings } from '../api/central-alerts';
+import { approveAlert, saveAlertsWatchSettings } from '../api/central-alerts';
+import { minutesOptions } from './settings-alertas-central';
 
 test('guardar los ajustes usa PUT y envía solo lo cambiado', async () => {
   const calls: { url: string; method: string; body: unknown }[] = [];
@@ -11,4 +12,21 @@ test('guardar los ajustes usa PUT y envía solo lo cambiado', async () => {
   await saveAlertsWatchSettings({ enabled: true });
   assert.deepEqual(calls.map(c => `${c.method} ${c.url}`), ['PUT /api/core/central/alerts-watch/settings']);
   assert.deepEqual(calls[0].body, { enabled: true });
+});
+
+test('aprobar desde la pantalla envía la huella del encargo que se vio', async () => {
+  const calls: { url: string; method: string; body: unknown }[] = [];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : null });
+    return new Response(JSON.stringify({ bot: 'Webs', state: 'sent' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+  await approveAlert('web-1', 'huella-vista');
+  assert.equal(calls[0].url, '/api/core/central/alerts-watch/web-1/approve');
+  assert.deepEqual(calls[0].body, { fingerprint: 'huella-vista' });
+});
+
+test('el selector de intervalo incluye el valor guardado aunque no sea de la lista', () => {
+  assert.deepEqual(minutesOptions(10).map(o => o.value), ['2', '5', '10', '15', '30']);
+  const odd = minutesOptions(45).map(o => o.value);
+  assert.ok(odd.includes('45') && odd.length === 6);
 });
