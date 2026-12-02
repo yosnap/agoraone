@@ -45,14 +45,24 @@ def test_a_kind_that_is_not_closed_is_only_a_notice(database, monkeypatch):
     assert go(database, monkeypatch, alert(kind="otra"))["mode"] == "notice"
 
 
-def test_without_a_chosen_bot_it_is_a_notice(database, monkeypatch):
-    found = go(database, monkeypatch, alert(), config={"bots": {}, "serverBot": None})
+def test_without_a_chosen_bot_a_project_in_orca_launches_the_agent(database, monkeypatch):
+    found = go(database, monkeypatch, alert(), config={"bots": {}, "serverBot": None, "launchAgent": "codex"})
+    assert found == {"mode": "launch", "agent": "codex", "client": "Cliente Uno", "project": "Web Uno", "repo": "ejemplo/web"}
+
+
+def test_a_paused_bot_is_not_used_and_the_project_launches(database, monkeypatch):
+    found = go(database, monkeypatch, alert(), config={"bots": {"web": "b2"}, "serverBot": None, "launchAgent": "claude"})
+    assert found["mode"] == "launch" and found["agent"] == "claude"
+
+
+def test_a_chosen_bot_always_wins_over_the_launch(database, monkeypatch):
+    found = go(database, monkeypatch, alert(), config={**CONFIG, "launchAgent": "codex"})
+    assert found["mode"] == "errand" and "agent" not in found
+
+
+def test_a_server_without_a_bot_is_a_notice_and_never_a_launch(database, monkeypatch):
+    found = go(database, monkeypatch, alert(kind="server", href="/servidores/s1", title="hetzner-1"), config={"bots": {}, "serverBot": None, "launchAgent": "claude"})
     assert found["mode"] == "notice" and "bot" in found["reason"]
-
-
-def test_a_paused_bot_is_not_used(database, monkeypatch):
-    found = go(database, monkeypatch, alert(), config={"bots": {"web": "b2"}, "serverBot": None})
-    assert found["mode"] == "notice"
 
 
 def test_without_repository_or_with_one_not_in_orca_it_is_a_notice(database, monkeypatch):
@@ -60,9 +70,17 @@ def test_without_repository_or_with_one_not_in_orca_it_is_a_notice(database, mon
     assert "registrado en Orca" in go(database, monkeypatch, alert(), central=Central(record={**RECORD, "repoUrl": "https://github.com/ejemplo/otro"}))["reason"]
 
 
+@pytest.mark.parametrize("record", [{**RECORD, "repoUrl": None}, {**RECORD, "repoUrl": "https://github.com/ejemplo/otro"}])
+def test_without_a_bot_and_without_a_usable_repository_it_stays_a_notice(database, monkeypatch, record):
+    found = go(database, monkeypatch, alert(), config={"bots": {}, "serverBot": None, "launchAgent": "claude"}, central=Central(record=record))
+    assert found["mode"] == "notice"
+
+
 def test_a_private_project_or_client_is_only_a_notice(database, monkeypatch):
     database.execute("INSERT INTO item (class, source, ref, title, folder, confidentiality, created_at, updated_at) VALUES ('note', 'vault', 'a', 'Cliente Uno', 'Clientes/Cliente Uno', 'private', ?, ?)", (now(), now()))
     found = go(database, monkeypatch, alert())
+    assert found["mode"] == "notice" and "privado" in found["reason"]
+    found = go(database, monkeypatch, alert(), config={"bots": {}, "serverBot": None, "launchAgent": "claude"})
     assert found["mode"] == "notice" and "privado" in found["reason"]
 
 

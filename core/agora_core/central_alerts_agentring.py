@@ -76,11 +76,12 @@ def _texts(connection: sqlite3.Connection, row: sqlite3.Row) -> tuple[str, str |
         return agentring_outbound.central_alert_notice(row["kind"], name, private=True), None
     if row["state"] != "ready" or not errand:
         return agentring_outbound.central_alert_notice(row["kind"], name), None
-    bot = routing.safe_name(errand["bot"]["name"], "el bot")
+    bot = routing.safe_name(approval.target_name(errand), "el bot")
+    question = approval.launch_phrase(row["kind"], errand.get("project") or name, errand.get("agent")) if approval.is_launch(errand) else None
     if _locked(connection):  # after too many wrong codes no code is issued: it is approved in AgoraOne
-        return agentring_outbound.central_alert_notice(row["kind"], name, bot), None
+        return agentring_outbound.central_alert_notice(row["kind"], name, bot, question=question), None
     code = _new_code(connection)
-    return agentring_outbound.central_alert_notice(row["kind"], name, bot, code), code
+    return agentring_outbound.central_alert_notice(row["kind"], name, bot, code, question=question), code
 
 
 def _skip(connection: sqlite3.Connection, key: str, kind: str, why: str) -> None:
@@ -199,10 +200,9 @@ def _answer(connection: sqlite3.Connection, transport: calls_transport.Transport
         connection.commit()
         _reply(connection, transport, "Descartada.")
         return
-    bot = routing.safe_name(((json.loads(row["errand"]) or {}).get("bot") or {}).get("name"), "el bot")
     try:
-        approval.approve(connection, row["key"], code, "agentring", runner, secrets_store)
-        _reply(connection, transport, f"Enviado a {bot}.")
+        sent = approval.approve(connection, row["key"], code, "agentring", runner, secrets_store)
+        _reply(connection, transport, approval.done_text(sent))
     except approval.ApprovalError as error:
         _reply(connection, transport, f"No se envió: {error}"[:300])
     except Exception:  # noqa: BLE001 - Orca's text never goes to the phone

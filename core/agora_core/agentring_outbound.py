@@ -46,14 +46,16 @@ GENERIC_ALERT = "Alerta crítica en Central"
 CODE_MINUTES = 30
 
 
-def central_alert_notice(kind: str, name: str, bot: str | None = None, code: str | None = None, private: bool = False) -> str:
+def central_alert_notice(kind: str, name: str, bot: str | None = None, code: str | None = None, private: bool = False, question: str | None = None) -> str:
     """The fixed phrase of a critical alert of Central: type, name, bot and code, never its detail, an address or a path.
     A private alert says only that there is one; without a destination it asks to open AgoraOne."""
     if private:
         return GENERIC_ALERT + "."
     head = f"{GENERIC_ALERT}: {KIND_WORDS.get(kind, 'alerta de')} {name}."
+    if question and code:  # a launch: the fixed question replaces the bot's one
+        return f"{head} {question} Responde SÍ {code} o NO {code} ({CODE_MINUTES} min)."
     if bot and code:
         return f"{head} ¿Mando a {bot} el arreglo? Responde SÍ {code} o NO {code} ({CODE_MINUTES} min)."
-    if bot:  # a destination without code: the approval is made in AgoraOne
+    if bot or question:  # a destination without code: the approval is made in AgoraOne
         return f"{head} Apruébala en AgoraOne."
     return f"{head} Abre AgoraOne para verla."

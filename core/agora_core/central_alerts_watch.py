@@ -20,7 +20,7 @@ MAX_KIND = 40
 TICK_SECONDS = 60
 BOT_KINDS = ("web", "ssl", "deps")
 KEY = re.compile(r"^[A-Za-z0-9._:-]{1,120}$")
-DEFAULTS = {"enabled": False, "minutes": DEFAULT_MINUTES, "bots": {}, "serverBot": None, "skipQuiet": False, "telegram": False}
+DEFAULTS = {"enabled": False, "minutes": DEFAULT_MINUTES, "bots": {}, "serverBot": None, "skipQuiet": False, "telegram": False, "launchAgent": "claude"}
 
 
 def settings(connection: sqlite3.Connection) -> dict:
@@ -29,7 +29,8 @@ def settings(connection: sqlite3.Connection) -> dict:
     bots = saved.get("bots") if isinstance(saved.get("bots"), dict) else {}
     return {"enabled": saved.get("enabled") is True, "minutes": max(MIN_MINUTES, min(MAX_MINUTES, saved["minutes"])) if isinstance(saved.get("minutes"), int) else DEFAULT_MINUTES,
             "bots": {k: v for k, v in bots.items() if k in BOT_KINDS and isinstance(v, str)},
-            "serverBot": saved["serverBot"] if isinstance(saved.get("serverBot"), str) else None, "skipQuiet": saved.get("skipQuiet") is True, "telegram": saved.get("telegram") is True}
+            "serverBot": saved["serverBot"] if isinstance(saved.get("serverBot"), str) else None, "skipQuiet": saved.get("skipQuiet") is True, "telegram": saved.get("telegram") is True,
+            "launchAgent": saved["launchAgent"] if isinstance(saved.get("launchAgent"), str) and saved["launchAgent"] in orca_launch.AGENTS else "claude"}
 
 
 def save_settings(connection: sqlite3.Connection, changes: dict, runner=subprocess.run) -> dict:
@@ -38,6 +39,10 @@ def save_settings(connection: sqlite3.Connection, changes: dict, runner=subproce
     for name in ("enabled", "minutes", "skipQuiet", "telegram"):
         if changes.get(name) is not None:
             merged[name] = changes[name]
+    if changes.get("launchAgent") is not None:
+        if changes["launchAgent"] not in orca_launch.AGENTS:
+            raise ValueError("Agente desconocido: claude o codex.")
+        merged["launchAgent"] = changes["launchAgent"]
     if "serverBot" in changes:
         merged["serverBot"] = changes["serverBot"] or None
     if isinstance(changes.get("bots"), dict):
@@ -63,7 +68,7 @@ def _freeze(connection: sqlite3.Connection, target, alert: dict, config: dict, r
     routed = routing.route(connection, target, alert, config, runner)
     errand = print_ = reason = None
     state = "notice"
-    if routed["mode"] == "errand":
+    if routed["mode"] in ("errand", "launch"):
         errand = approve.build_errand(kind, alert, routed)
         print_, state = approve.fingerprint(errand), "ready"
     else:

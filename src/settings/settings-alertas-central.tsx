@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { getAlertsWatchSettings, saveAlertsWatchSettings, type AlertBotKind, type AlertsWatchSettings, type AlertsWatchSettingsIn } from '../api/central-alerts';
+import { getAlertsWatchSettings, saveAlertsWatchSettings, LAUNCH_AGENTS, type AlertBotKind, type LaunchAgent, type AlertsWatchSettings, type AlertsWatchSettingsIn } from '../api/central-alerts';
 import { ModernSelect } from '../ui/modern-select';
 import { Loading, LoadError } from '../ui/load-state';
 
@@ -8,6 +8,7 @@ const MINUTE_CHOICES = [2, 5, 10, 15, 30];
 /** The saved interval is always an option, even when it is not one of the usual ones. */
 export const minutesOptions = (saved: number) => (MINUTE_CHOICES.includes(saved) ? MINUTE_CHOICES : [...MINUTE_CHOICES, saved].sort((a, b) => a - b))
   .map(value => ({ value: String(value), label: `Cada ${value} min` }));
+export const launchOptions = Object.entries(LAUNCH_AGENTS).map(([value, label]) => ({ value, label }));
 const botOptions = (state: AlertsWatchSettings) => [{ value: '', label: 'Sin bot (solo aviso)' }, ...state.available.map(bot => ({ value: bot.id, label: bot.name }))];
 
 /** Settings › Alertas de Central: everything starts off. The rule only watches and prepares the errand; sending is always an approval. */
@@ -40,6 +41,10 @@ export function CentralAlertsSettingsCard() {
       <ModernSelect value={state.bots[kind] ?? ''} options={options} disabled={busy} onChange={value => void save({ bots: { [kind]: value || null } })}/></label>)}
       <label className="field">Servidores<ModernSelect value={state.serverBot ?? ''} options={options} disabled={busy} onChange={value => void save({ serverBot: value || null })}/></label>
     </div>
+    <div className="field-row">
+      <label className="field">Sin bot, arreglar con<ModernSelect value={state.launchAgent} options={launchOptions} disabled={busy} onChange={value => void save({ launchAgent: value as LaunchAgent })}/></label>
+    </div>
+    <p className="muted">Si una alerta de un proyecto no tiene bot pero su repositorio está en Orca, la Bandeja ofrece abrir un espacio nuevo con este agente. Solo al pulsar el botón, viendo el encargo exacto.</p>
     <label className="check"><input type="checkbox" checked={state.telegram} disabled={busy} onChange={event => void save({ telegram: event.target.checked })}/> Avisar también por Telegram (con botones Aprobar y Descartar; requiere el módulo Telegram y un chat emparejado)</label>
     <label className="check"><input type="checkbox" checked={state.skipQuiet} disabled={busy} onChange={event => void save({ skipQuiet: event.target.checked })}/> Saltar el horario de silencio con alertas críticas</label>
   </article>;

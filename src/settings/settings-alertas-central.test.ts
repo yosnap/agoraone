@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { approveAlert, saveAlertsWatchSettings } from '../api/central-alerts';
-import { minutesOptions } from './settings-alertas-central';
+import { launchOptions, minutesOptions } from './settings-alertas-central';
 
 test('guardar los ajustes usa PUT y envía solo lo cambiado', async () => {
   const calls: { url: string; method: string; body: unknown }[] = [];
@@ -41,4 +41,8 @@ test('encender la regla de alertas críticas de Central envía solo esa regla y 
   await putCallsSettings({ central_alerts: { on: true, mode: 'call' } });
   assert.equal(calls[0].method, 'PUT');
   assert.deepEqual(calls[0].body, { central_alerts: { on: true, mode: 'call' } });
+});
+
+test('el selector del agente ofrece Claude Code y Codex', () => {
+  assert.deepEqual(launchOptions, [{ value: 'claude', label: 'Claude Code' }, { value: 'codex', label: 'Codex' }]);
 });
