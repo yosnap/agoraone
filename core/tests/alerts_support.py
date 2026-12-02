@@ -39,7 +39,7 @@ class Central:
             return {"alerts": self.alerts}
         if path.startswith("/api/v1/proyectos/"):
             if self.record is None:
-                raise central_api.CentralApiError("no")
+                raise central_api.CentralApiError("unreachable", "no")
             return self.record
         raise AssertionError(path)
 

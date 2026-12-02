@@ -20,7 +20,14 @@ MAX_KIND = 40
 TICK_SECONDS = 60
 BOT_KINDS = ("web", "ssl", "deps")
 KEY = re.compile(r"^[A-Za-z0-9._:-]{1,120}$")
-DEFAULTS = {"enabled": False, "minutes": DEFAULT_MINUTES, "bots": {}, "serverBot": None, "skipQuiet": False, "telegram": False, "launchAgent": "claude"}
+DEFAULTS = {"enabled": False, "minutes": DEFAULT_MINUTES, "bots": {}, "serverBot": None, "skipQuiet": False, "telegram": False, "notifyResolved": False, "launchAgent": "claude"}
+
+
+def resolved_since(connection: sqlite3.Connection) -> str | None:
+    """When «Avisar cuando una alerta ya se haya resuelto» was last switched on; internal, never part of `settings` nor editable."""
+    row = connection.execute("SELECT value FROM setting WHERE key = ?", (SETTING,)).fetchone()
+    since = json.loads(row["value"]).get("notifyResolvedSince") if row else None
+    return since if isinstance(since, str) else None
 
 
 def settings(connection: sqlite3.Connection) -> dict:
@@ -30,13 +37,15 @@ def settings(connection: sqlite3.Connection) -> dict:
     return {"enabled": saved.get("enabled") is True, "minutes": max(MIN_MINUTES, min(MAX_MINUTES, saved["minutes"])) if isinstance(saved.get("minutes"), int) else DEFAULT_MINUTES,
             "bots": {k: v for k, v in bots.items() if k in BOT_KINDS and isinstance(v, str)},
             "serverBot": saved["serverBot"] if isinstance(saved.get("serverBot"), str) else None, "skipQuiet": saved.get("skipQuiet") is True, "telegram": saved.get("telegram") is True,
+            "notifyResolved": saved.get("notifyResolved") is True,
             "launchAgent": saved["launchAgent"] if isinstance(saved.get("launchAgent"), str) and saved["launchAgent"] in orca_launch.AGENTS else "claude"}
 
 
 def save_settings(connection: sqlite3.Connection, changes: dict, runner=subprocess.run) -> dict:
     """Merges the changes; the bots chosen must exist in Orca (ValueError otherwise) and the interval keeps its minimum."""
     merged = settings(connection)
-    for name in ("enabled", "minutes", "skipQuiet", "telegram"):
+    was_on = merged["notifyResolved"]
+    for name in ("enabled", "minutes", "skipQuiet", "telegram", "notifyResolved"):
         if changes.get(name) is not None:
             merged[name] = changes[name]
     if changes.get("launchAgent") is not None:
@@ -48,6 +57,8 @@ def save_settings(connection: sqlite3.Connection, changes: dict, runner=subproce
     if isinstance(changes.get("bots"), dict):
         merged["bots"] = {k: v for k, v in {**merged["bots"], **changes["bots"]}.items() if k in BOT_KINDS and v}
     merged["minutes"] = max(MIN_MINUTES, int(merged["minutes"]))
+    # only what closes after switching it on is announced; kept apart from `merged` so nothing from outside can set it
+    since = now() if merged["notifyResolved"] and not was_on else resolved_since(connection)
     chosen = {*merged["bots"].values(), *([merged["serverBot"]] if merged["serverBot"] else [])}
     if chosen:
         try:
@@ -57,7 +68,7 @@ def save_settings(connection: sqlite3.Connection, changes: dict, runner=subproce
         if chosen - known:
             raise ValueError("Alguno de los bots elegidos no existe en Orca.")
     with transaction(connection):
-        connection.execute("INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (SETTING, json.dumps(merged)))
+        connection.execute("INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (SETTING, json.dumps({**merged, "notifyResolvedSince": since})))
     return settings(connection)
 
 
@@ -78,8 +89,8 @@ def _freeze(connection: sqlite3.Connection, target, alert: dict, config: dict, r
         if current and current["state"] == "sending":
             return False
         connection.execute("DELETE FROM central_alert_watch WHERE key = ?", (key,))
-        connection.execute("INSERT INTO central_alert_watch (key, kind, name, first_seen_at, last_seen_at, state, reason, fingerprint, errand) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                           (key, kind, name, now(), now(), state, reason, print_, json.dumps(errand, ensure_ascii=False) if errand else None))
+        connection.execute("INSERT INTO central_alert_watch (key, kind, name, first_seen_at, last_seen_at, state, reason, fingerprint, errand, private) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           (key, kind, name, now(), now(), state, reason, print_, json.dumps(errand, ensure_ascii=False) if errand else None, 1 if routed.get("private") else 0))
         approve.log(connection, "detectada", kind)
     return True
 
@@ -93,11 +104,16 @@ def poll(connection: sqlite3.Connection, secrets, runner=subprocess.run) -> int:
     if target is None:
         return 0
     data = central_api.request(target, "GET", central_views.LIST_PATHS["alertas"], None)
+    if not isinstance(data, dict) or not isinstance(data.get("alerts"), list):  # a malformed answer closes and confirms nothing
+        return 0
     alerts = [a for a in central_views._rows(data, "alerts") if a.get("level") == "critical" and isinstance(a.get("key"), str) and KEY.fullmatch(a["key"])
               and isinstance(a.get("kind"), str) and len(a["kind"]) <= MAX_KIND]
     listed = {a["key"] for a in alerts}
     every = {a["key"] for a in central_views._rows(data, "alerts") if isinstance(a.get("key"), str)}  # an assigned notice lives while Central lists it
     known = {r["key"]: r for r in connection.execute("SELECT key, closed_at, screen_only FROM central_alert_watch")}
+    gone = lambda key, row: key not in (every if row["screen_only"] else listed)  # noqa: E731
+    opened = [(k, r) for k, r in known.items() if r["closed_at"] is None]
+    everything_vanished = len(opened) > 1 and all(gone(k, r) for k, r in opened)  # looks like an outage of Central, not resolutions
     fresh = 0
     for alert in alerts:
         if alert["key"] in known and known[alert["key"]]["closed_at"] is None:
@@ -108,7 +124,13 @@ def poll(connection: sqlite3.Connection, secrets, runner=subprocess.run) -> int:
         except Exception as error:  # noqa: BLE001 - one bad alert never stops the cycle; nothing of its text is logged
             print(f"AgoraOne núcleo: una alerta de Central no se pudo preparar ({type(error).__name__})", file=sys.stderr)
     for key, row in known.items():
-        if key not in (every if row["screen_only"] else listed) and row["closed_at"] is None:
+        if key in (every if row["screen_only"] else listed):
+            continue
+        if row["closed_at"] is not None:  # closed before this pass and still not listed at any level: the «resuelta» notice may go out
+            if key in every or everything_vanished:
+                continue
+            connection.execute("UPDATE central_alert_watch SET resolved_confirmed_at = ? WHERE key = ? AND resolved_confirmed_at IS NULL", (now(), key))
+        else:
             with transaction(connection):
                 connection.execute("UPDATE central_alert_watch SET closed_at = ?, token_hash = NULL, token_expires_at = NULL, telegram_token_hash = NULL, telegram_token_expires_at = NULL, "
                                    "state = CASE WHEN state IN ('ready', 'notice', 'failed') THEN 'closed' ELSE state END WHERE key = ?", (now(), key))

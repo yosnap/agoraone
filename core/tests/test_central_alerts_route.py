@@ -105,3 +105,26 @@ def test_names_written_in_central_reach_the_errand_as_clean_one_line_data(databa
         for leaked in ("malo.example", "203.0.113.7", "/Users/ana", "sk-abc"):
             assert leaked not in text
         assert "\n" not in errand["project"] + errand["client"] + errand["subject"]
+
+
+def test_a_mailbox_that_is_gone_says_why_while_central_errors_stay_generic(database, monkeypatch):
+    orca = prepare(database, monkeypatch, Central(record=RECORD), None)
+    orca.terminals = {}  # the mailbox of AgoraOne in Orca was closed
+    found = routing.route(database, object(), alert(), CONFIG, orca)
+    assert found == {"mode": "notice", "reason": orca_bots.GONE[:200]} and "Bots de Orca" in found["reason"]
+    central = prepare(database, monkeypatch, Central(record=None), Orca())
+    generic = routing.route(database, object(), alert(), CONFIG, central)
+    assert generic["mode"] == "notice" and generic["reason"].startswith("No se pudo preparar el encargo: Orca o Central")
+
+
+def test_the_reason_of_orca_reaches_the_assignment_and_fits_the_column(database, monkeypatch):
+    from agora_core import central_alerts_assign as assigning
+
+    orca = prepare(database, monkeypatch, Central([alert()], record=RECORD), None)
+    orca.terminals = {}
+    with pytest.raises(assigning.AssignError) as caught:
+        assigning.assign(database, object(), "web-down-x", "bot:b1", orca)
+    assert caught.value.status == 409 and "Bots de Orca" in str(caught.value)
+    long = type("Long", (), {"__call__": lambda self, *a, **k: (_ for _ in ()).throw(routing.orca_launch.OrcaError("x" * 500))})()
+    monkeypatch.setattr(routing.orca_bots, "handle", lambda c, r: long())
+    assert len(routing.route(database, object(), alert(), CONFIG, orca)["reason"]) == 200

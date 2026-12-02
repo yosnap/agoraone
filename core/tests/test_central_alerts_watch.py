@@ -24,7 +24,7 @@ def states(connection):
 
 
 def test_everything_is_off_by_default(database):
-    assert watch.settings(database) == {"enabled": False, "minutes": 5, "bots": {}, "serverBot": None, "skipQuiet": False, "telegram": False, "launchAgent": "claude"}
+    assert watch.settings(database) == {"enabled": False, "minutes": 5, "bots": {}, "serverBot": None, "skipQuiet": False, "telegram": False, "notifyResolved": False, "launchAgent": "claude"}
 
 
 def test_only_critical_alerts_are_kept_and_freeze_an_errand(database, monkeypatch):

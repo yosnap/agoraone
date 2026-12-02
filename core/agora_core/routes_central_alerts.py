@@ -53,6 +53,7 @@ class SettingsIn(BaseModel):
     serverBot: str | None = Field(default=None, max_length=64)
     skipQuiet: StrictBool | None = None
     telegram: StrictBool | None = None
+    notifyResolved: StrictBool | None = None
     launchAgent: str | None = Field(default=None, max_length=32)
 
 

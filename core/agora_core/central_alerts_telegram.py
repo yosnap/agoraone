@@ -18,7 +18,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 from . import agentring_outbound, alerts, calls_log, calls_rules, modules, orca_bots, orca_launch, telegram_transport
-from . import central_alerts_approve as approval, central_alerts_route as routing, central_alerts_watch as watch
+from . import central_alerts_approve as approval, central_alerts_resolved as resolved, central_alerts_route as routing, central_alerts_watch as watch
 from .db import now, transaction
 
 RULE = "central_alerts_telegram"
@@ -157,6 +157,31 @@ def notify(connection: sqlite3.Connection, transport, at: datetime | None = None
         connection.execute("UPDATE central_alert_watch SET telegram_notified_at = ?, telegram_message_id = ? WHERE key = ?", (now(), message_id, row["key"]))
         calls_log.record(connection, RULE, "message", "sent")
         _step(connection, "aviso-telegram", row["kind"])
+        sent += 1
+    return sent
+
+
+def notify_resolved(connection: sqlite3.Connection, transport, at: datetime | None = None) -> int:
+    """One pass: tells, once and without buttons, that an alert announced here is already resolved in Central."""
+    if not _active(connection) or not paired(connection):
+        return 0
+    at = (at or datetime.now()).astimezone()
+    go, chosen = resolved.allowed(connection, at)
+    if not go:
+        return 0
+    chat, sent = link(connection)["chat_id"], 0
+    for row in resolved.due(connection, "telegram"):
+        if resolved.over_cap(connection, chosen, at, row["key"], row["kind"], "resuelta-telegram"):
+            continue
+        try:
+            transport.send_message(chat, resolved.text(connection, row), None)
+        except Exception as error:  # noqa: BLE001 - nothing but the type is kept
+            calls_log.record(connection, resolved.RULE, "message", "failed", telegram_transport.scrub(type(error).__name__)[:100])
+            resolved.retry(connection, row, "telegram", "resuelta-telegram")
+            continue
+        resolved.mark(connection, row["key"], "telegram")
+        calls_log.record(connection, resolved.RULE, "message", "sent")
+        _step(connection, "resuelta-telegram", row["kind"])
         sent += 1
     return sent
 
@@ -303,6 +328,10 @@ def run(own, connect, make_transport, secrets_store=None) -> None:
                 transport = make_transport() if _listening(connection) else None
                 if transport is not None:
                     notify(connection, transport)
+                    try:
+                        notify_resolved(connection, transport)
+                    except Exception as error:  # noqa: BLE001 - an informative notice never stops the polling; only the type is kept
+                        log.warning("telegram: aviso de resuelta fallido (%s)", type(error).__name__)
                     poll(connection, transport, POLL_SECONDS, secrets_store=secrets_store)
                     wait = 1
             finally:
