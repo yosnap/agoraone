@@ -211,3 +211,7 @@ Con la regla «Alertas críticas de Central» encendida (mensaje o llamada) y el
 - Respeta el tope diario y el horario de silencio de Llamadas. Saltarse el silencio solo ocurre con el interruptor «Saltar el horario de silencio con alertas críticas» de Ajustes › Alertas de Central (apagado por defecto).
 - Todo pasa por `calls_transport`; solo `agentring_transport.py` nombra agentring. El registro (`calls_log` y de acciones) guarda regla, tipo y estado, nunca el texto ni el código.
 - Migración `0046_central_alert_phone.sql` (marca de aviso e intentos de envío). Código: `central_alerts_agentring.py`.
+
+### Aviso de «resuelta»
+
+Decisión del usuario del 02/12/2026. Con el interruptor «Avisar cuando una alerta ya se haya resuelto» de Ajustes › Alertas de Central (apagado por defecto), cuando Central deja de listar una alerta cuyo aviso llegó de verdad al móvil (`phone_sent = 1` en agentring, `telegram_message_id` en Telegram), el mismo canal manda «Resuelta en Central: <tipo> · <nombre>» (solo «Resuelta en Central.» si es privada). Por agentring es siempre un mensaje, nunca una llamada; en Telegram, un mensaje nuevo sin botones. Sale una sola vez por alerta y canal, y solo si un sondeo posterior al cierre sigue sin listarla (`resolved_confirmed_at`); si reaparece, no sale nada. Respeta el horario de silencio, «Saltar el horario de silencio» y el tope diario (si lo deja fuera, queda en el registro de Llamadas y no se reintenta). Va al registro de acciones como `central.alerta.resuelta-movil` o `resuelta-telegram`, sin texto de la alerta.

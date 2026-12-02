@@ -180,6 +180,7 @@ def run(own: threading.Event, settings_dir, make_transport, seconds: float = TIC
                     tick(connection, transport)
                     from . import central_alerts_agentring  # aquí dentro: ese módulo usa este
                     central_alerts_agentring.notify(connection, transport)
+                    central_alerts_agentring.notify_resolved(connection, transport)
             finally:
                 connection.close()
         except Exception as error:  # noqa: BLE001

@@ -15,7 +15,7 @@ import unicodedata
 from datetime import UTC, datetime, timedelta
 
 from . import agentring_outbound, alerts, calls_log, calls_rules, calls_transport, modules
-from . import central_alerts_approve as approval, central_alerts_route as routing, central_alerts_watch as watch
+from . import central_alerts_approve as approval, central_alerts_resolved as resolved, central_alerts_route as routing, central_alerts_watch as watch
 from .db import now, transaction
 
 RULE = "central_alerts"
@@ -117,7 +117,7 @@ def notify(connection: sqlite3.Connection, transport: calls_transport.Transport,
         else:
             status = calls_rules.deliver(connection, transport, RULE, "message" if mode == "call" else mode, text, "")
         if status == "sent":
-            connection.execute("UPDATE central_alert_watch SET phone_notified_at = ? WHERE key = ?", (now(), row["key"]))
+            connection.execute("UPDATE central_alert_watch SET phone_notified_at = ?, phone_sent = 1 WHERE key = ?", (now(), row["key"]))
             approval.log(connection, "aviso-movil", row["kind"])
             sent += 1
         elif status == "omitted":
@@ -126,6 +126,26 @@ def notify(connection: sqlite3.Connection, transport: calls_transport.Transport,
             connection.execute("UPDATE central_alert_watch SET phone_tries = phone_tries + 1, token_hash = NULL, token_expires_at = NULL WHERE key = ?", (row["key"],))
             if row["phone_tries"] + 1 >= MAX_TRIES:
                 connection.execute("UPDATE central_alert_watch SET phone_notified_at = ? WHERE key = ?", (now(), row["key"]))
+        connection.commit()
+    return sent
+
+
+def notify_resolved(connection: sqlite3.Connection, transport: calls_transport.Transport, at: datetime | None = None) -> int:
+    """One pass: sends, once and always as a text message (never a call), that an alert announced on the phone is already resolved."""
+    if not _active(connection):
+        return 0
+    at = (at or datetime.now()).astimezone()
+    go, chosen = resolved.allowed(connection, at)
+    if not go:
+        return 0
+    sent = 0
+    for row in resolved.due(connection, "phone"):
+        if resolved.over_cap(connection, chosen, at, RULE, row["key"], row["kind"], "resuelta-movil"):
+            continue
+        resolved.mark(connection, row["key"], "phone")  # once, even if the send fails: it is only an informative notice
+        if calls_rules.deliver(connection, transport, RULE, "message", resolved.text(connection, row), "") == "sent":
+            approval.log(connection, "resuelta-movil", row["kind"])
+            sent += 1
         connection.commit()
     return sent
 

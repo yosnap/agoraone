@@ -47,6 +47,7 @@ export function CentralAlertsSettingsCard() {
     </div>
     <p className="muted">Si una alerta de un proyecto no tiene bot pero su repositorio está en Orca, la Bandeja ofrece abrir un espacio nuevo con este agente. Solo al pulsar el botón, viendo el encargo exacto.</p>
     <label className="check"><input type="checkbox" checked={state.telegram} disabled={busy} onChange={event => void save({ telegram: event.target.checked })}/> Avisar también por Telegram (con botones Aprobar y Descartar; requiere el módulo Telegram y un chat emparejado)</label>
+    <label className="check"><input type="checkbox" checked={state.notifyResolved} disabled={busy} onChange={event => void save({ notifyResolved: event.target.checked })}/> Avisar cuando una alerta ya se haya resuelto en Central (un mensaje corto por el mismo canal, nunca una llamada)</label>
     <label className="check"><input type="checkbox" checked={state.skipQuiet} disabled={busy} onChange={event => void save({ skipQuiet: event.target.checked })}/> Saltar el horario de silencio con alertas críticas</label>
     <RepoFolders/>
   </article>;
