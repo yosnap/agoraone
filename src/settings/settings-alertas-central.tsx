@@ -40,6 +40,7 @@ export function CentralAlertsSettingsCard() {
       <ModernSelect value={state.bots[kind] ?? ''} options={options} disabled={busy} onChange={value => void save({ bots: { [kind]: value || null } })}/></label>)}
       <label className="field">Servidores<ModernSelect value={state.serverBot ?? ''} options={options} disabled={busy} onChange={value => void save({ serverBot: value || null })}/></label>
     </div>
+    <label className="check"><input type="checkbox" checked={state.telegram} disabled={busy} onChange={event => void save({ telegram: event.target.checked })}/> Avisar también por Telegram (con botones Aprobar y Descartar; requiere el módulo Telegram y un chat emparejado)</label>
     <label className="check"><input type="checkbox" checked={state.skipQuiet} disabled={busy} onChange={event => void save({ skipQuiet: event.target.checked })}/> Saltar el horario de silencio con alertas críticas</label>
   </article>;
 }
