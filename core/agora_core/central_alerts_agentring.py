@@ -24,6 +24,8 @@ CURSOR_KEY = "central_alerts.agentring_cursor"
 FAILS_KEY = "central_alerts.agentring_fails"
 MAX_WRONG, WRONG_WINDOW_MINUTES = 3, 60
 MAX_TRIES = 3
+DIGITS = re.compile(r"\d{6}")
+RESOLVED = "Esa alerta ya está resuelta."
 REPLY = re.compile(r"^(si|no)\s+(\d{6})\W*$")
 CALL_TEXT = "Hay una alerta crítica en Central. Te mando un mensaje con lo que puedes responder."
 BLOCKED = "Demasiados códigos erróneos: abre AgoraOne para aprobarlo."
@@ -60,7 +62,8 @@ def _issue(connection: sqlite3.Connection, key: str, code: str) -> bool:
         if not row:
             return False
         expires = (datetime.now(UTC) + timedelta(minutes=approval.TOKEN_MINUTES)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        connection.execute("UPDATE central_alert_watch SET token_hash = ?, token_expires_at = ? WHERE key = ?", (approval._hash(code, key, row["fingerprint"]), expires, key))
+        digest = approval._hash(code, key, row["fingerprint"])  # `phone_code_hash` outlives the approval: it recognises a repeated reply
+        connection.execute("UPDATE central_alert_watch SET token_hash = ?, phone_code_hash = ?, token_expires_at = ? WHERE key = ?", (digest, digest, expires, key))
     return True
 
 
@@ -73,8 +76,10 @@ def _texts(connection: sqlite3.Connection, row: sqlite3.Row) -> tuple[str, str |
         return agentring_outbound.central_alert_notice(row["kind"], name, private=True), None
     if row["state"] != "ready" or not errand:
         return agentring_outbound.central_alert_notice(row["kind"], name), None
-    code = _new_code(connection)
     bot = routing.safe_name(errand["bot"]["name"], "el bot")
+    if _locked(connection):  # after too many wrong codes no code is issued: it is approved in AgoraOne
+        return agentring_outbound.central_alert_notice(row["kind"], name, bot), None
+    code = _new_code(connection)
     return agentring_outbound.central_alert_notice(row["kind"], name, bot, code), code
 
 
@@ -102,9 +107,14 @@ def notify(connection: sqlite3.Connection, transport: calls_transport.Transport,
         if code and not _issue(connection, row["key"], code):
             continue
         mode = chosen[RULE]["mode"]
-        status = calls_rules.deliver(connection, transport, RULE, mode, text, "", call_text=CALL_TEXT if mode == "call" else None)
-        if status == "sent" and mode == "call":  # a call only informs: the code travels in a message afterwards
-            status = calls_rules.deliver(connection, transport, RULE, "message", text, "")
+        if mode == "call" and not row["phone_called_at"]:
+            status = calls_rules.deliver(connection, transport, RULE, mode, text, "", call_text=CALL_TEXT)
+            if status == "sent":  # a call only informs: remembered, so a failed message never calls again
+                connection.execute("UPDATE central_alert_watch SET phone_called_at = ? WHERE key = ?", (now(), row["key"]))
+                connection.commit()
+                status = calls_rules.deliver(connection, transport, RULE, "message", text, "")
+        else:
+            status = calls_rules.deliver(connection, transport, RULE, "message" if mode == "call" else mode, text, "")
         if status == "sent":
             connection.execute("UPDATE central_alert_watch SET phone_notified_at = ? WHERE key = ?", (now(), row["key"]))
             approval.log(connection, "aviso-movil", row["kind"])
@@ -158,11 +168,27 @@ def _locked(connection: sqlite3.Connection) -> bool:
     return len([t for t in _setting(connection, FAILS_KEY, []) if isinstance(t, str) and t >= limit]) >= MAX_WRONG
 
 
+def _known(connection: sqlite3.Connection, code: str) -> bool:
+    """The code is, or was, the one of an alert (ready or already resolved)."""
+    rows = connection.execute("SELECT key, fingerprint, phone_code_hash FROM central_alert_watch WHERE phone_code_hash IS NOT NULL").fetchall()
+    return any(secrets.compare_digest(approval._hash(code, r["key"], r["fingerprint"]), r["phone_code_hash"]) for r in rows)
+
+
+def _resolved(connection: sqlite3.Connection, code: str) -> bool:
+    """The code of an alert that is no longer waiting: approved, discarded or closed. A repeated reply is not a wrong code."""
+    rows = connection.execute("SELECT key, fingerprint, phone_code_hash FROM central_alert_watch WHERE phone_code_hash IS NOT NULL "
+                              "AND (state <> 'ready' OR closed_at IS NOT NULL)").fetchall()
+    return any(secrets.compare_digest(approval._hash(code, r["key"], r["fingerprint"]), r["phone_code_hash"]) for r in rows)
+
+
 def _answer(connection: sqlite3.Connection, transport: calls_transport.Transport, choice: str, code: str, runner, secrets_store) -> None:
     ready = connection.execute("SELECT key, kind, fingerprint, token_hash, errand FROM central_alert_watch WHERE state = 'ready' AND closed_at IS NULL AND token_hash IS NOT NULL").fetchall()
     matched = [r for r in ready if secrets.compare_digest(approval._hash(code, r["key"], r["fingerprint"]), r["token_hash"])]
     if _locked(connection):
         return  # after too many wrong codes nothing is answered nor approved until the hour ends
+    if not matched and _resolved(connection, code):
+        _reply(connection, transport, RESOLVED)  # one neutral answer per repeated reply; it never counts as a wrong code
+        return
     if len(matched) != 1:
         _reply(connection, transport, BLOCKED if _wrong(connection) else "Ese código no vale: míralo en AgoraOne.")
         return
@@ -186,15 +212,27 @@ def _answer(connection: sqlite3.Connection, transport: calls_transport.Transport
 def handle_replies(connection: sqlite3.Connection, transport: calls_transport.Transport, runner=None, secrets_store=None) -> int:
     """Reads the `message` events saved by the polling of Calls after its own cursor (the Bandeja keeps them untouched) and
     answers the replies with the shape «SÍ/NO <code>». Returns how many replies it handled."""
-    cursor = _setting(connection, CURSOR_KEY, 0)
+    cursor = _setting(connection, CURSOR_KEY, None)
+    if cursor is None:  # first run: the history already there is not a reply
+        cursor = connection.execute("SELECT COALESCE(MAX(id), 0) FROM calls_event").fetchone()[0]
+        _store(connection, CURSOR_KEY, cursor)
     rows = connection.execute("SELECT id, text FROM calls_event WHERE kind = 'message' AND id > ? ORDER BY id", (cursor,)).fetchall()
     if not rows:
         return 0
     active, handled = _active(connection), 0
     for row in rows:
+        _store(connection, CURSOR_KEY, row["id"])  # first: an error below never stalls the queue nor counts twice
         reply = parse(row["text"]) if active else None
-        if reply:
+        if not reply:
+            continue
+        known = _known(connection, reply[1])
+        try:
             _answer(connection, transport, reply[0], reply[1], runner, secrets_store)
-            handled += 1
-        _store(connection, CURSOR_KEY, row["id"])
+        except Exception as error:  # noqa: BLE001 - only the type is kept, never the text
+            approval.log(connection, "respuesta-movil-error", type(error).__name__, "denied")
+            connection.commit()
+        if known:  # the code of a real alert does not stay in clear in the Bandeja
+            connection.execute("UPDATE calls_event SET text = ? WHERE id = ?", (DIGITS.sub("······", row["text"]), row["id"]))
+            connection.commit()
+        handled += 1
     return handled

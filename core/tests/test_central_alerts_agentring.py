@@ -29,6 +29,7 @@ def setup(database, monkeypatch, *alerts, rule=True, mode="message"):
     monkeypatch.setattr(modules, "state", lambda c: {"central": True, "llamadas": True})
     calls_rules.save_settings(database, {"central_alerts": {"on": rule, "mode": mode}})
     watch.poll(database, None, orca)
+    phone.handle_replies(database, calls_transport.FakeTransport(), orca)  # the first run only fixes the cursor
     return orca
 
 
@@ -199,3 +200,91 @@ def test_the_log_never_keeps_the_code_nor_the_detail(database, monkeypatch):
     reply(database, transport, f"SÍ {code}", orca)
     dumped = log_text(database) + " ".join(f"{r['motive']}" for r in calls_log.recent(database, 50))
     assert code not in dumped and "203.0.113.7" not in dumped
+
+
+class FlakyMessages(calls_transport.FakeTransport):
+    """The call goes out; the first messages fail."""
+
+    def __init__(self, failures=1):
+        super().__init__()
+        self.failures = failures
+
+    def send_message(self, text):
+        if self.failures:
+            self.failures -= 1
+            raise RuntimeError("relay down")
+        return super().send_message(text)
+
+
+def test_call_went_out_and_message_failed_retries_only_the_message(database, monkeypatch):
+    setup(database, monkeypatch, mode="call")
+    transport = FlakyMessages()
+    assert phone.notify(database, transport, DAY) == 0
+    assert len(transport.calls) == 1 and transport.messages == []
+    assert phone.notify(database, transport, DAY) == 1
+    assert len(transport.calls) == 1 and "Responde SÍ " in transport.messages[0]  # no second call
+
+
+def test_message_retry_checks_the_daily_cap_again(database, monkeypatch):
+    setup(database, monkeypatch, mode="call")
+    calls_rules.save_settings(database, {"cap": 1})
+    transport = FlakyMessages()
+    at = datetime.now().astimezone().replace(hour=12, minute=0)
+    phone.notify(database, transport, at)  # the call used the only send of the day
+    assert phone.notify(database, transport, at) == 0 and transport.messages == [] and len(transport.calls) == 1
+
+
+def test_first_run_does_not_process_the_history(database, monkeypatch):
+    database.execute("INSERT INTO calls_event (cursor, kind, call_id, at, text, state, created_at) VALUES ('h1', 'message', NULL, '2026-12-01T10:00:00Z', 'sí 123456', 'pending', '2026-12-01T10:00:00Z')")
+    database.commit()
+    orca = setup(database, monkeypatch)
+    transport = calls_transport.FakeTransport()
+    assert phone.handle_replies(database, transport, orca) == 0
+    assert transport.messages == [] and database.execute("SELECT COUNT(*) FROM setting WHERE key = ?", (phone.FAILS_KEY,)).fetchone()[0] == 0
+
+
+def test_repeated_reply_of_a_resolved_alert_is_not_a_wrong_code(database, monkeypatch):
+    orca = setup(database, monkeypatch)
+    transport = calls_transport.FakeTransport()
+    phone.notify(database, transport, DAY)
+    code = code_of(transport)
+    reply(database, transport, f"SÍ {code}", orca)
+    for _ in range(3):
+        reply(database, transport, f"SÍ {code}", orca)
+        assert transport.messages[-1] == phone.RESOLVED
+    assert len(sends(orca)) == 1 and not phone._locked(database)
+
+
+def test_locked_notice_goes_without_code(database, monkeypatch):
+    setup(database, monkeypatch)
+    phone._store(database, phone.FAILS_KEY, [datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%SZ")] * 3)
+    transport = calls_transport.FakeTransport()
+    assert phone.notify(database, transport, DAY) == 1
+    assert "Apruébala en AgoraOne" in transport.messages[0] and "Responde" not in transport.messages[0]
+    assert database.execute("SELECT token_hash FROM central_alert_watch").fetchone()[0] is None
+
+
+def test_the_code_of_a_real_alert_is_scrubbed_from_the_reply(database, monkeypatch):
+    orca = setup(database, monkeypatch)
+    transport = calls_transport.FakeTransport()
+    phone.notify(database, transport, DAY)
+    code = code_of(transport)
+    reply(database, transport, f"sí {code}", orca)
+    reply(database, transport, "sí 000000", orca)  # a wrong code is not a code of an alert
+    texts = [r[0] for r in database.execute("SELECT text FROM calls_event ORDER BY id")]
+    assert texts == ["sí ······", "sí 000000"]
+
+
+def test_an_error_while_answering_neither_stalls_the_queue_nor_recounts(database, monkeypatch):
+    orca = setup(database, monkeypatch)
+    transport = calls_transport.FakeTransport()
+    phone.notify(database, transport, DAY)
+    code = code_of(transport)
+    monkeypatch.setattr(phone, "_wrong", lambda c: (_ for _ in ()).throw(RuntimeError("boom")))
+    reply(database, transport, "sí 000000", orca)  # raises inside, is contained
+    assert phone._setting(database, phone.CURSOR_KEY, 0) == database.execute("SELECT MAX(id) FROM calls_event").fetchone()[0]
+    monkeypatch.undo()
+    monkeypatch.setattr(modules, "state", lambda c: {"central": True, "llamadas": True})
+    assert phone.handle_replies(database, transport, orca) == 0  # not processed twice
+    reply(database, transport, f"sí {code}", orca)
+    assert len(sends(orca)) == 1

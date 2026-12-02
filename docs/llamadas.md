@@ -204,6 +204,10 @@ Con la regla «Alertas críticas de Central» encendida (mensaje o llamada) y el
 - `central_alerts_agentring.handle_replies` lee los eventos `message` ya guardados por el sondeo de Llamadas (la Bandeja los conserva) con su propia marca de lo leído. Solo valen «SÍ <código>» y «NO <código>» exactos (sin importar mayúsculas ni tildes); cualquier otro texto es dato y no hace nada. «SÍ» aprueba con el canal `agentring` (`central_alerts_approve.approve`: un envío, huella y privacidad comprobadas) y responde «Enviado a <bot>» o el motivo; «NO» descarta la alerta.
 - Un código erróneo o de otra alerta no envía nada. Tres códigos erróneos en una hora invalidan todos los códigos pendientes: hay que aprobar desde la pantalla.
 - Una llamada solo informa con una frase sin código; el código llega justo después en un mensaje.
+- Si la llamada sale y el mensaje con el código falla, no se vuelve a llamar: se reintenta solo el mensaje (hasta 3 veces), comprobando de nuevo el tope diario y el horario de silencio.
+- Repetir un código ya resuelto (aprobada, descartada o cerrada) no cuenta como código erróneo: se contesta «Esa alerta ya está resuelta.» a cada repetición, sin límite que bloquee.
+- Mientras los códigos están bloqueados, el aviso sale sin código y dice «Apruébala en AgoraOne».
+- Tras procesar una respuesta con el código de una alerta real, sus 6 cifras se sustituyen por «······» en el texto de la Bandeja. Si procesarla falla, no se atasca la cola ni se cuenta dos veces. La primera vez solo se fija la marca de lo leído: el historial anterior no se procesa.
 - Respeta el tope diario y el horario de silencio de Llamadas. Saltarse el silencio solo ocurre con el interruptor «Saltar el horario de silencio con alertas críticas» de Ajustes › Alertas de Central (apagado por defecto).
 - Todo pasa por `calls_transport`; solo `agentring_transport.py` nombra agentring. El registro (`calls_log` y de acciones) guarda regla, tipo y estado, nunca el texto ni el código.
 - Migración `0046_central_alert_phone.sql` (marca de aviso e intentos de envío). Código: `central_alerts_agentring.py`.

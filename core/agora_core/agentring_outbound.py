@@ -54,4 +54,6 @@ def central_alert_notice(kind: str, name: str, bot: str | None = None, code: str
     head = f"{GENERIC_ALERT}: {KIND_WORDS.get(kind, 'alerta de')} {name}."
     if bot and code:
         return f"{head} ¿Mando a {bot} el arreglo? Responde SÍ {code} o NO {code} ({CODE_MINUTES} min)."
+    if bot:  # a destination without code: the approval is made in AgoraOne
+        return f"{head} Apruébala en AgoraOne."
     return f"{head} Abre AgoraOne para verla."
