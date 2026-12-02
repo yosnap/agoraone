@@ -1,6 +1,4 @@
 """Network boundary for Google OAuth and Calendar v3."""
-from functools import lru_cache
-
 import httpx
 
 from . import tls
@@ -22,13 +20,8 @@ class Reconnect(CalendarError):
         super().__init__("Google ha rechazado el permiso. Vuelve a conectar esa cuenta en Ajustes › Calendarios.")
 
 
-@lru_cache(maxsize=1)
-def _tls():
-    return tls.client_context()
-
-
 def _client() -> httpx.Client:
-    return httpx.Client(verify=_tls(), timeout=6, follow_redirects=False)
+    return httpx.Client(verify=tls.client_context(), timeout=6, follow_redirects=False)
 
 
 def _send(method: str, url: str, **kwargs) -> tuple[int, dict]:
