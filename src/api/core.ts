@@ -274,9 +274,11 @@ export type CallMode = 'message' | 'call';
 export type CallRuleName = 'meetings' | 'commitments' | 'orders' | 'daily' | 'central_alerts';
 export type CallRule = { on: boolean; mode: CallMode; hour?: string };
 export type CallLogRow = { at: string; rule: string; kind: string; status: string; motive: string | null };
-export type CallsSettings = Record<CallRuleName, CallRule> & { cap: number; quietFrom: string; quietTo: string; labels: Record<CallRuleName, string>; log: CallLogRow[] };
+export type CallsSettings = Record<CallRuleName, CallRule> & { cap: number; quietFrom: string; quietTo: string; labels: Record<CallRuleName, string>; log: CallLogRow[]; logPages: number; logTotal: number };
+export type CallsLogPage = { rows: CallLogRow[]; page: number; pages: number; total: number };
 export type CallsSettingsIn = Partial<{ [name in CallRuleName]: Partial<CallRule> } & { cap: number; quietFrom: string; quietTo: string }>;
 export const getCallsSettings = () => core<CallsSettings>('/calls/settings');
+export const getCallsLog = (page: number) => core<CallsLogPage>(`/calls/log?page=${page}`);
 export const putCallsSettings = (changes: CallsSettingsIn) => core<CallsSettings>('/calls/settings', changes, 'PUT');
 /** A notice or call Watson proposed for the user's phone: the exact text, nothing sent until a button is pressed. */
 export type CallProposal = { mode: CallMode; text: string; reason: string };

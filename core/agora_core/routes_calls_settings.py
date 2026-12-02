@@ -2,6 +2,7 @@
 (fecha, regla, tipo y estado; nunca el texto).
 
 - `GET /calls/settings`: reglas, tope diario, horario de silencio, conexión (si hay móvil que avisar) y registro.
+- `GET /calls/log?page=N`: el registro de 10 en 10 (página desde 1, más reciente primero).
 - `PUT /calls/settings`: cambia solo lo que llega. Todo empieza apagado; encender una regla cuenta como confirmación
   de esos avisos. Con el módulo apagado, 404."""
 
@@ -9,7 +10,7 @@ import re
 from contextlib import contextmanager
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
@@ -76,7 +77,14 @@ def calls_settings_router(settings: Settings) -> APIRouter:
         with database() as connection:
             if not modules.state(connection)["llamadas"]:
                 return None
-            return {**calls_rules.settings(connection), "labels": calls_rules.RULES, "log": calls_log.recent(connection, 30)}
+            first = calls_log.page(connection, 1)
+            return {**calls_rules.settings(connection), "labels": calls_rules.RULES, "log": first["rows"], "logPages": first["pages"], "logTotal": first["total"]}
+
+    def read_log(number: int):
+        with database() as connection:
+            if not modules.state(connection)["llamadas"]:
+                return None
+            return calls_log.page(connection, number)
 
     def write(changes: dict):
         with database() as connection:
@@ -88,6 +96,11 @@ def calls_settings_router(settings: Settings) -> APIRouter:
     @router.get("/calls/settings")
     async def get_settings():
         found = await run_in_threadpool(read)
+        return found if found is not None else JSONResponse({"error": OFF}, status_code=404)
+
+    @router.get("/calls/log")
+    async def get_log(page: int = Query(default=1, ge=1)):
+        found = await run_in_threadpool(read_log, page)
         return found if found is not None else JSONResponse({"error": OFF}, status_code=404)
 
     @router.put("/calls/settings")

@@ -21,3 +21,15 @@ def sent_today(connection: sqlite3.Connection, day: datetime) -> int:
 
 def recent(connection: sqlite3.Connection, limit: int = 30) -> list[dict]:
     return [dict(r) for r in connection.execute("SELECT at, rule, kind, status, motive FROM calls_log ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+PAGE_SIZE = 10
+
+
+def page(connection: sqlite3.Connection, number: int, size: int = PAGE_SIZE) -> dict:
+    """Una página del registro, la más reciente primero. Si `number` pasa del total devuelve la última página."""
+    total = connection.execute("SELECT COUNT(*) AS n FROM calls_log").fetchone()["n"]
+    pages = max(1, -(-total // size))
+    current = min(max(1, number), pages)
+    rows = [dict(r) for r in connection.execute("SELECT at, rule, kind, status, motive FROM calls_log ORDER BY id DESC LIMIT ? OFFSET ?", (size, (current - 1) * size))]
+    return {"rows": rows, "page": current, "pages": pages, "total": total}

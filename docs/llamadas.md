@@ -71,7 +71,7 @@ siempre `--no-consult`, huella caducada). Nunca se ejecuta el agentring real ni 
   Se marca también al enviar o al omitir. En llamada, las reglas automáticas usan un motivo y un contexto fijos.
 - Sin ninguna regla encendida, el worker no consulta el Llavero ni crea el transporte.
 - **Worker** (`calls_rules.py`, solo con el módulo `llamadas` encendido): evalúa las reglas, respeta tope y silencio y
-  registra en `calls_log` (migración `0042_agentring_log.sql`) fecha, regla, tipo y estado, nunca el texto.
+  registra en `calls_log` (migración `0042_agentring_log.sql`) fecha, regla, tipo y estado, nunca el texto. El «Registro reciente» de Ajustes › Llamadas se pagina de 10 en 10 (`GET /calls/log?page=N`, más reciente primero).
 - **Watson** (`calls_tools.py`): `avisar_por_telefono` y `llamarme` solo dejan una propuesta. La tarjeta
   (`src/assistant/call-proposals.tsx`) enseña el texto exacto y los botones «Enviar al móvil» y «Llamarme ahora».
   Cada pulsación pide una vista previa (`POST /assistant/proposals/{id}/call-preview`) y confirma con un token de un solo uso
