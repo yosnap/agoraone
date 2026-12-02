@@ -101,8 +101,9 @@ export function GoogleCalendarSettings({ onChanged }: { onChanged: () => void })
       setError(''); setFlow(null); setForm({ label: '', clientId: '' });
     }}>Añadir cuenta de Google</button>}
     {form && <form onSubmit={event => void connect(event)}>
-      <p className="muted">En Google Cloud, activa Google Calendar API y crea un cliente OAuth de tipo «Aplicación de escritorio».
-        Puedes hacerlo gratis con el nivel estándar. Pega el ID y el secreto del cliente si Google te lo da.</p>
+      <p className="muted">En Google Cloud, habilita Google Calendar API. En Google Auth Platform › Clientes, crea un cliente de tipo
+        «App de escritorio». AgoraOne prepara la redirección automáticamente. Si el público es Externo, puedes usar el mismo ID y
+        secreto con cada cuenta autorizada.</p>
       <fieldset disabled={busy || Boolean(waiting)}>
         <label className="field">Nombre de la cuenta<input value={form.label} required maxLength={100}
           onChange={event => setForm({ ...form, label: event.target.value })}/></label>
