@@ -1,0 +1,73 @@
+"""Where an alert goes: the `href` is read with a strict shape, by type to a project or a server, and without destination,
+repository, bot, mailbox or when it is private it stays a notice with its reason."""
+
+import pytest
+
+from agora_core import central_alerts_route as routing, orca_bots
+from agora_core.db import DB_NAME, connect, migrate, now
+from alerts_support import RECORD, P1, Central, Orca, alert, prepare
+
+CONFIG = {"bots": {"web": "b1", "ssl": "b1", "deps": "b1"}, "serverBot": "b1"}
+
+
+@pytest.fixture
+def database(tmp_path):
+    connection = connect(tmp_path / DB_NAME)
+    migrate(connection)
+    yield connection
+    connection.close()
+
+
+def go(database, monkeypatch, found, config=CONFIG, central=None, orca=None):
+    orca = prepare(database, monkeypatch, central or Central(record=RECORD), orca)
+    return routing.route(database, object(), found, config, orca)
+
+
+@pytest.mark.parametrize("kind", ["web", "ssl", "deps"])
+def test_a_project_alert_goes_to_its_repository_and_the_bot_of_its_type(database, monkeypatch, kind):
+    found = go(database, monkeypatch, alert(kind=kind))
+    assert found == {"mode": "errand", "bot": {"id": "b1", "name": "Seguridad"}, "client": "Cliente Uno", "project": "Web Uno", "repo": "ejemplo/web"}
+
+
+@pytest.mark.parametrize("kind", ["server", "patches"])
+def test_a_server_alert_goes_to_the_servers_bot_without_repository(database, monkeypatch, kind):
+    found = go(database, monkeypatch, alert(kind=kind, href="/servidores/s1", title="hetzner-1"))
+    assert found["mode"] == "errand" and found["repo"] == "" and found["project"] == "hetzner-1"
+
+
+@pytest.mark.parametrize("href", [None, "", "/proyectos/", "/proyectos/a/b", "/proyectos/../x", "https://x.example/proyectos/abc", "/servidores/s1", "/proyectos/a b"])
+def test_a_malformed_or_foreign_href_is_only_a_notice(database, monkeypatch, href):
+    found = go(database, monkeypatch, alert(href=href))
+    assert found == {"mode": "notice", "reason": routing.NO_TARGET}
+
+
+def test_a_kind_that_is_not_closed_is_only_a_notice(database, monkeypatch):
+    assert go(database, monkeypatch, alert(kind="otra"))["mode"] == "notice"
+
+
+def test_without_a_chosen_bot_it_is_a_notice(database, monkeypatch):
+    found = go(database, monkeypatch, alert(), config={"bots": {}, "serverBot": None})
+    assert found["mode"] == "notice" and "bot" in found["reason"]
+
+
+def test_a_paused_bot_is_not_used(database, monkeypatch):
+    found = go(database, monkeypatch, alert(), config={"bots": {"web": "b2"}, "serverBot": None})
+    assert found["mode"] == "notice"
+
+
+def test_without_repository_or_with_one_not_in_orca_it_is_a_notice(database, monkeypatch):
+    assert "repositorio de GitHub" in go(database, monkeypatch, alert(), central=Central(record={**RECORD, "repoUrl": None}))["reason"]
+    assert "registrado en Orca" in go(database, monkeypatch, alert(), central=Central(record={**RECORD, "repoUrl": "https://github.com/ejemplo/otro"}))["reason"]
+
+
+def test_a_private_project_or_client_is_only_a_notice(database, monkeypatch):
+    database.execute("INSERT INTO item (class, source, ref, title, folder, confidentiality, created_at, updated_at) VALUES ('note', 'vault', 'a', 'Cliente Uno', 'Clientes/Cliente Uno', 'private', ?, ?)", (now(), now()))
+    found = go(database, monkeypatch, alert())
+    assert found["mode"] == "notice" and "privado" in found["reason"]
+
+
+def test_without_a_mailbox_it_is_a_notice(database, monkeypatch):
+    orca = prepare(database, monkeypatch, Central(record=RECORD))
+    database.execute("DELETE FROM setting WHERE key LIKE 'orca%'")
+    orca.terminals.clear()
+    assert routing.route(database, object(), alert(), CONFIG, orca)["mode"] == "notice"
