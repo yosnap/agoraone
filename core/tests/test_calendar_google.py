@@ -30,6 +30,7 @@ class Calendarios:
                       for account in ("cuenta-a", "cuenta-b")}
         self.writes = []
         self.race = False
+        self.write_error = None
 
     def __call__(self, request, account):
         path, method = request.url.path, request.method
@@ -53,7 +54,16 @@ class Calendarios:
             self.writes.append((account, request))
             if self.race:
                 return httpx.Response(412, json={"error": {"message": "conditionNotMet"}})
-            self.items[account].update({**json.loads(request.content), "etag": '"segunda"'})
+            if self.write_error:
+                status, reason = self.write_error
+                return httpx.Response(status, json={"error": {"message": "dato privado de prueba", "errors": [{"reason": reason}]}})
+            payload = json.loads(request.content)
+            for name in ("start", "end"):
+                merged = {**self.items[account][name], **payload[name]}
+                payload[name] = {key: value for key, value in merged.items() if value is not None}
+                if {"date", "dateTime"} <= payload[name].keys():
+                    return httpx.Response(400, json={"error": {"message": "fecha y hora incompatibles"}})
+            self.items[account].update({**payload, "etag": '"segunda"'})
             return httpx.Response(200, json=self.items[account])
         assert method == "GET" and calendar in (SHARED, f"{account}@example.test", "festivos@example.test")
         if tail:
@@ -138,6 +148,73 @@ def test_google_aisla_lecturas_escrituras_ajustes_y_olvido_entre_cuentas(escenar
     with pytest.raises(calendar_store.CalendarError, match="no permitida"):
         calendar_google_http.calendar("DELETE", f"/calendars/{SHARED}/events/{INSTANCE}", "ficticio")
     assert all(request.method != "DELETE" for request in fake.requests)
+
+
+@pytest.mark.parametrize("all_day", [False, True], ids=["de-dia-completo-a-con-hora", "de-con-hora-a-dia-completo"])
+def test_google_cambia_el_tipo_de_fecha_al_editar_un_evento(escenario_google, all_day):
+    client, fake, _, _ = escenario_google
+    google = fake.calendar = Calendarios()
+    if not all_day:
+        day = datetime.now().astimezone().date()
+        google.items["cuenta-a"].update(start={"date": day.isoformat()}, end={"date": (day + timedelta(days=1)).isoformat()})
+    conectar(client, fake, "cuenta-a")
+    event = _day(client)["events"][0]
+    saved = _request(client, "GET", "/calendar/event", params={"id": event["id"]}).json()
+    assert saved["allDay"] is not all_day
+
+    start, end = at(16), at(20)
+    change = {"id": saved["id"], "revision": saved["revision"], "title": saved["title"],
+              "start": start, "end": end, "allDay": all_day, "location": "Sala de prueba", "notes": "Notas editadas"}
+    response = _request(client, "PUT", "/calendar/event", json=change)
+    assert response.status_code == 200, response.json()
+
+    item = google.items["cuenta-a"]
+    if all_day:
+        first = datetime.fromisoformat(start).astimezone().date()
+        assert item["start"] == {"date": first.isoformat()}
+        assert item["end"] == {"date": (first + timedelta(days=1)).isoformat()}
+    else:
+        for field, stamp in (("start", start), ("end", end)):
+            moment = datetime.fromisoformat(item[field]["dateTime"])
+            assert moment.utcoffset() is not None and moment == datetime.fromisoformat(stamp)
+            assert "date" not in item[field]
+    assert item["location"] == "Sala de prueba" and item["description"] == "Notas editadas"
+
+
+def test_google_crea_un_evento_con_hora_y_desplazamiento_de_zona(escenario_google):
+    client, fake, _, _ = escenario_google
+    google = fake.calendar = Calendarios()
+    conectar(client, fake, "cuenta-a")
+    start, end = "2026-12-04T16:00:00+01:00", "2026-12-04T20:00:00+01:00"
+    created = {"calendarId": _shared(client)["Personal"], "title": "Cita con hora", "start": start, "end": end,
+               "allDay": False, "overlapOk": True}
+    response = _request(client, "POST", "/calendar/events", json=created)
+    assert response.status_code == 201
+    _, request = google.writes[-1]
+    payload = json.loads(request.content)
+    for field, stamp in (("start", start), ("end", end)):
+        assert set(payload[field]) == {"dateTime"}
+        moment = datetime.fromisoformat(payload[field]["dateTime"])
+        assert moment.utcoffset() is not None and moment == datetime.fromisoformat(stamp)
+
+
+@pytest.mark.parametrize(("status", "reason", "message"), [
+    (400, "badRequest", "datos no válidos"),
+    (403, "forbidden", "permiso"),
+    (403, "rateLimitExceeded", "límite de consultas"),
+], ids=["datos-invalidos", "sin-permiso", "limite-de-consultas"])
+def test_google_explica_el_rechazo_sin_exponer_el_cuerpo(escenario_google, status, reason, message):
+    client, fake, _, _ = escenario_google
+    google = fake.calendar = Calendarios()
+    conectar(client, fake, "cuenta-a")
+    event = _day(client)["events"][0]
+    saved = _request(client, "GET", "/calendar/event", params={"id": event["id"]}).json()
+    google.write_error = (status, reason)
+    response = _request(client, "PUT", "/calendar/event", json={"id": saved["id"], "revision": saved["revision"],
+                        "title": "Cambio de prueba", "start": at(16), "end": at(20)})
+    assert response.status_code == 422
+    assert message in response.json()["error"]
+    assert "dato privado de prueba" not in response.text
 
 
 def test_watson_y_avisos_externos_omiten_google_privado_local_y_oculto(escenario_google):

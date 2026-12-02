@@ -61,13 +61,19 @@ def _person(person: dict) -> dict:
             "status": person.get("responseStatus") if person.get("responseStatus") in ("accepted", "tentative", "declined") else "pending"}
 
 
-def _payload(title, start, end, all_day, location, notes) -> dict:
+def _payload(title, start, end, all_day, location, notes, *, previous_all_day: bool | None = None) -> dict:
+    begins: dict[str, str | None]
+    ends: dict[str, str | None]
     if all_day:
         first = start.date()
         last = max(end.date(), first + timedelta(days=1))
         begins, ends = {"date": first.isoformat()}, {"date": last.isoformat()}
     else:
         begins, ends = {"dateTime": start.isoformat()}, {"dateTime": end.isoformat()}
+    if previous_all_day is not None and previous_all_day != all_day:
+        # Google merges the nested values in PATCH. Clear the old date field when switching kinds.
+        previous_field = "date" if previous_all_day else "dateTime"
+        begins[previous_field] = ends[previous_field] = None
     return {"summary": title, "start": begins, "end": ends, "location": location or "", "description": notes or ""}
 
 
@@ -99,6 +105,10 @@ class GoogleStore:
                                                    ("rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded") for reason in reasons)
         if status == 429 or limited:
             raise CalendarError("Google Calendar ha alcanzado su límite de consultas. Vuelve a intentarlo más tarde.")
+        if status in (400, 422):
+            raise CalendarError("Google Calendar rechazó la solicitud por datos no válidos.")
+        if status == 403:
+            raise CalendarError("Google Calendar no dio permiso para esta operación.")
         if status >= 500 and method in ("POST", "PATCH"):
             raise CalendarError("Google no confirmó la escritura. Comprueba el calendario antes de volver a intentarlo.")
         raise CalendarError("Google Calendar no permitió esta operación.")
@@ -228,7 +238,7 @@ class GoogleStore:
             raise CalendarError("Ese evento de Google Calendar no admite cambios.")
         self._request("PATCH", path, etag=etag, params={"sendUpdates": "all"},
                       payload=_payload(changes["title"], changes["startAt"], changes["endAt"], changes["allDay"],
-                                       changes["location"], changes["notes"]))
+                                       changes["location"], changes["notes"], previous_all_day=detail["allDay"]))
 
     def create_event(self, calendar_id, title, start, end, all_day, location, notes) -> str:
         key, calendar = self._calendar(calendar_id or "", fresh=True)
