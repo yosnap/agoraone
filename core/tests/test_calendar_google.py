@@ -1,0 +1,220 @@
+import asyncio
+import json
+from contextlib import closing, contextmanager
+from datetime import datetime, timedelta
+
+import httpx
+import pytest
+
+from agora_core import calendar_google_http, calendar_store
+from agora_core.brain_tools import Toolbox
+from agora_core.db import DB_NAME, connect
+from agora_core.search import VectorCache
+from test_calendar import at
+from test_calendar_google_oauth import CONFIG, HEADERS, PREFIX, conectar, escenario_google  # noqa: F401 - shared fixture
+
+SHARED = "mismo-calendario@example.test"
+INSTANCE = "serie_20261202T090000Z"
+BASE = "/calendar/v3/calendars/"
+
+
+class Calendarios:
+    def __init__(self):
+        soon = datetime.now().astimezone() + timedelta(minutes=5)
+        self.items = {account: {"id": INSTANCE, "summary": f"Título de {account}", "location": f"Lugar de {account}",
+                                "start": {"dateTime": soon.isoformat()}, "end": {"dateTime": (soon + timedelta(hours=1)).isoformat()},
+                                "organizer": {"self": True, "email": f"{account}@example.test"},
+                                "etag": '"primera"', "recurringEventId": "serie", "description": "Notas previas",
+                                "hangoutLink": "https://meet.google.com/abc-defg-hij",
+                                "attendees": [{"email": "invitado@example.test", "responseStatus": "accepted"}]}
+                      for account in ("cuenta-a", "cuenta-b")}
+        self.writes = []
+        self.race = False
+
+    def __call__(self, request, account):
+        path, method = request.url.path, request.method
+        if path.endswith("/calendarList"):
+            assert method == "GET"
+            if request.url.params.get("pageToken") == "p2":
+                return httpx.Response(200, json={"items": [{"id": SHARED, "accessRole": "writer", "summary": "Compartido"}]})
+            return httpx.Response(200, json={"nextPageToken": "p2", "items": [
+                {"id": f"{account}@example.test", "primary": True, "accessRole": "owner", "summary": account},
+                {"id": "festivos@example.test", "accessRole": "reader", "summary": "Festivos"},
+            ]})
+        calendar, tail = path.removeprefix(BASE).split("/events", 1)
+        assert calendar in (SHARED, f"{account}@example.test", "festivos@example.test")
+        if method == "POST":
+            assert tail == "" and calendar != "festivos@example.test"
+            self.writes.append((account, request))
+            return httpx.Response(200, json={"id": "nuevo"})
+        if method == "PATCH":
+            assert tail == "/" + INSTANCE and calendar == SHARED
+            assert request.headers["If-Match"] == self.items[account]["etag"]
+            self.writes.append((account, request))
+            if self.race:
+                return httpx.Response(412, json={"error": {"message": "conditionNotMet"}})
+            self.items[account].update({**json.loads(request.content), "etag": '"segunda"'})
+            return httpx.Response(200, json=self.items[account])
+        assert method == "GET" and calendar in (SHARED, f"{account}@example.test", "festivos@example.test")
+        if tail:
+            assert tail == "/" + INSTANCE and calendar == SHARED
+            return httpx.Response(200, json=self.items[account])
+        assert request.url.params["singleEvents"] == "true" and request.url.params["showDeleted"] == "false"
+        assert request.url.params.get("timeMin") and request.url.params.get("timeMax")
+        if calendar != SHARED:
+            return httpx.Response(200, json={"items": []})
+        if request.url.params.get("pageToken") == "eventos-2":
+            return httpx.Response(200, json={"items": [self.items[account]]})
+        return httpx.Response(200, json={"items": [{"id": "cancelado", "status": "cancelled"}], "nextPageToken": "eventos-2"})
+
+
+def _request(client, method, url, **kwargs):
+    return client.request(method, url, headers=HEADERS, **kwargs)
+
+
+def _shared(client):
+    response = _request(client, "GET", "/calendar/calendars")
+    assert response.status_code == 200 and not response.json()["problem"]
+    return {row["account"]: row["id"] for row in response.json()["calendars"] if row["title"] == "Compartido"}
+
+
+def _day(client):
+    first = datetime.now().astimezone().date()
+    return _request(client, "GET", "/calendar/agenda", params={"from": first, "to": first + timedelta(days=1)}).json()
+
+
+def test_google_aisla_lecturas_escrituras_ajustes_y_olvido_entre_cuentas(escenario_google):
+    client, fake, secrets, settings = escenario_google
+    google = fake.calendar = Calendarios()
+    a = conectar(client, fake, "cuenta-a")
+    b = conectar(client, fake, "cuenta-b", {**CONFIG, "label": "Trabajo", "clientSecret": None})
+    status = _request(client, "GET", "/calendar/status").json()
+    assert status == {"events": "granted", "reminders": "unavailable", "nativeEvents": "unavailable", "googleAccounts": 2}
+    calendars = _shared(client)
+    assert calendars["Personal"] != calendars["Trabajo"]
+    events = {e["calendarId"]: e for e in _day(client)["events"]}
+    a_event, b_event = (events[calendars[label]]["id"] for label in ("Personal", "Trabajo"))
+    assert a_event != b_event
+    assert events[calendars["Trabajo"]]["title"] == "Título de cuenta-b"
+    assert _request(client, "GET", "/calendar/event", params={"id": a_event}).json()["title"] == "Título de cuenta-a"
+    assert _request(client, "GET", "/calendar/event", params={"id": "google:" + "0" * 32 + ":" + a_event.split(":", 2)[2]}).status_code == 404
+
+    created = {"title": "Cita de prueba", "allDay": True, "start": at(8), "end": at(8)}
+    assert _request(client, "POST", "/calendar/events", json=created).status_code == 422
+    assert _request(client, "POST", "/calendar/reminders", json={"title": "Recordar"}).status_code == 409
+    assert not google.writes
+    assert _request(client, "POST", "/calendar/events", json={**created, "calendarId": calendars["Trabajo"]}).status_code == 201
+    name, write = google.writes[-1]
+    dates = json.loads(write.content)
+    assert name == "cuenta-b" and write.url.path == BASE + SHARED + "/events"
+    assert (datetime.fromisoformat(dates["end"]["date"]) - datetime.fromisoformat(dates["start"]["date"])).days == 1
+
+    detail = _request(client, "GET", "/calendar/event", params={"id": a_event}).json()
+    assert detail["editable"] and detail["recurring"] and detail["links"][0]["meeting"] == "Google Meet"
+    change = {"id": a_event, "revision": detail["revision"], "title": "Instancia cambiada", "allDay": True, "start": at(20), "end": at(20)}
+    google.race = True
+    assert _request(client, "PUT", "/calendar/event", json=change).status_code == 409
+    with closing(connect(settings.data_dir / DB_NAME)) as db:
+        assert db.execute("SELECT applied FROM calendar_change").fetchone()[0] == 0
+    google.race = False
+    changed = _request(client, "PUT", "/calendar/event", json=change)
+    assert changed.status_code == 200 and changed.json()["id"] == a_event
+    name, write = google.writes[-1]
+    assert name == "cuenta-a" and write.url.path == BASE + SHARED + "/events/" + INSTANCE
+    assert write.url.params["sendUpdates"] == "all"
+    assert set(json.loads(write.content)) == {"summary", "start", "end", "location", "description"}
+    assert google.items["cuenta-b"]["summary"] == "Título de cuenta-b"
+    assert _request(client, "PUT", "/calendar/event", json=change).status_code == 409
+    assert _request(client, "PUT", "/calendar/calendars/" + calendars["Personal"], json={"confidentiality": "private"}).status_code == 200
+    written = _request(client, "GET", "/calendar/calendars").json()["calendars"]
+    assert {row["confidentiality"] for row in written if row["id"] == calendars["Trabajo"]} == {"normal"}
+
+    n = len(fake.requests)
+    assert _request(client, "POST", f"{PREFIX}/accounts/{a['id']}/forget", json={}).json() == {"ok": True}
+    assert len(fake.requests) == n and set(secrets.saved) == {f"google-calendar:{b['id']}"}
+    assert _request(client, "GET", "/calendar/event", params={"id": a_event}).status_code == 404
+    assert _request(client, "GET", "/calendar/event", params={"id": b_event}).json()["title"] == "Título de cuenta-b"
+    assert _request(client, "DELETE", "/calendar/event", params={"id": b_event}).status_code == 405
+    with pytest.raises(calendar_store.CalendarError, match="no permitida"):
+        calendar_google_http.calendar("DELETE", f"/calendars/{SHARED}/events/{INSTANCE}", "ficticio")
+    assert all(request.method != "DELETE" for request in fake.requests)
+
+
+def test_watson_y_avisos_externos_omiten_google_privado_local_y_oculto(escenario_google):
+    client, fake, _, settings = escenario_google
+    fake.calendar = Calendarios()
+    conectar(client, fake, "cuenta-a")
+    conectar(client, fake, "cuenta-b", {**CONFIG, "label": "Trabajo"})
+    calendars = _shared(client)
+
+    @contextmanager
+    def database():
+        with closing(connect(settings.data_dir / DB_NAME)) as db:
+            yield db
+
+    toolbox = Toolbox(database, None, VectorCache())
+    for level, hidden in (("private", False), ("local_only", False), ("normal", True)):
+        assert _request(client, "PUT", "/calendar/calendars/" + calendars["Personal"],
+                        json={"confidentiality": level, "hidden": hidden}).status_code == 200
+        agenda = asyncio.run(toolbox.call("consultar_agenda", {"cuando": "semana"}))
+        summary = asyncio.run(toolbox.call("resumen_del_dia", {}))
+        for result in (agenda, summary):
+            assert "Título de cuenta-a" not in result and "Lugar de cuenta-a" not in result
+            assert "Título de cuenta-b" in result
+        assert any(row["title"] == "Título de cuenta-a" for row in _day(client)["events"]) is not hidden
+
+
+def test_google_permiso_revocado_en_una_cuenta_no_impide_leer_la_otra(escenario_google):
+    client, fake, _, _ = escenario_google
+    fake.calendar = Calendarios()
+    conectar(client, fake, "cuenta-a")
+    conectar(client, fake, "cuenta-b", {**CONFIG, "label": "Trabajo"})
+    fake.refresh_denied.add("cuenta-a")
+    agenda = _day(client)
+    assert [row["title"] for row in agenda["events"]] == ["Título de cuenta-b"]
+    assert "Vuelve a conectar" in agenda["problem"]
+    accounts = _request(client, "GET", PREFIX + "/accounts").json()["accounts"]
+    assert {a["label"]: a["state"] for a in accounts} == {"Personal": "reconnect", "Trabajo": "connected"}
+
+
+def test_una_revision_de_google_no_autoriza_un_evento_identico_de_otra_cuenta(escenario_google):
+    client, fake, _, _ = escenario_google
+    google = fake.calendar = Calendarios()
+    google.items["cuenta-b"] = {**google.items["cuenta-a"], "organizer": {"self": True, "email": "cuenta-b@example.test"}}
+    conectar(client, fake, "cuenta-a")
+    conectar(client, fake, "cuenta-b", {**CONFIG, "label": "Trabajo"})
+    items = _day(client)["events"]
+    first, second = (_request(client, "GET", "/calendar/event", params={"id": item["id"]}).json() for item in items)
+    assert first["editable"] and second["editable"]
+    assert first["revision"] != second["revision"]
+    update = {"id": second["id"], "revision": first["revision"], "title": "Cita", "start": at(20), "end": at(21)}
+    assert _request(client, "PUT", "/calendar/event", json=update).status_code == 409
+    assert not google.writes
+
+
+def test_google_respeta_invitaciones_y_calendarios_de_solo_lectura(escenario_google):
+    client, fake, _, _ = escenario_google
+    google = fake.calendar = Calendarios()
+    google.items["cuenta-a"]["organizer"] = {"self": True, "email": "otra-cuenta@example.test"}
+    conectar(client, fake, "cuenta-a")
+    event = _day(client)["events"][0]
+    detail = _request(client, "GET", "/calendar/event", params={"id": event["id"]}).json()
+    assert not detail["editable"] and "invitación" in detail["why"]
+    readonly = next(c["id"] for c in _request(client, "GET", "/calendar/calendars").json()["calendars"] if c["title"] == "Festivos")
+    new = {"title": "Cita", "calendarId": readonly, "start": at(20), "end": at(21), "overlapOk": True}
+    assert _request(client, "POST", "/calendar/events", json=new).status_code == 422
+    assert _request(client, "PUT", "/calendar/event", json={**new, "id": event["id"], "revision": detail["revision"]}).status_code == 422
+    assert not google.writes
+
+
+def test_fuente_compuesta_conserva_los_ids_y_recordatorios_de_eventkit():
+    from agora_core.calendar_composite import CompositeStore
+    from test_calendar import store
+
+    native = store()
+    remote = calendar_store.FakeStore(calendars=[{"id": "google:" + "1" * 32 + ":uno", "kind": "event"}])
+    combined = CompositeStore(native, lambda: [("1" * 32, remote)])
+    assert combined.status()["reminders"] == "granted"
+    assert [c["id"] for c in combined.calendars()] == ["trabajo", "medico", "google:" + "1" * 32 + ":uno"]
+    assert combined.detail("e3")["title"] == "Dentista"
+    assert combined.reminders(datetime.now().astimezone() + timedelta(days=1))[0]["id"] == "r1"

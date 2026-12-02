@@ -11,7 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictBool, StrictInt
 
-from . import calendar_edit, calendar_store, chat_inbox, mail_inbox, system_words
+from . import calendar_edit, calendar_store, chat_inbox, mail_inbox
 from .db import DB_NAME, connect
 from .settings import Settings
 
@@ -38,7 +38,7 @@ class EventIn(BaseModel):
 
 
 class EventChange(BaseModel):
-    id: Annotated[str, Field(min_length=1, max_length=400)]
+    id: Annotated[str, Field(min_length=1, max_length=calendar_store.EVENT_ID_LIMIT)]
     revision: Annotated[str, Field(min_length=1, max_length=64)]
     title: Annotated[str, Field(min_length=1, max_length=1000)]
     start: datetime
@@ -78,10 +78,9 @@ def calendar_router(settings: Settings) -> APIRouter:
     def refuse(message: str, status: int = 422, **extra):
         return JSONResponse({"error": message, **extra}, status_code=status)
 
-    def ready(store) -> str | None:
-        status = store.status()
+    def problem_with(status: dict) -> str | None:
         if status["events"] == "unavailable":
-            return "El calendario de macOS no está disponible aquí." if system_words.MAC else "La agenda todavía no está disponible en este sistema."
+            return "Conecta una cuenta de Google en Ajustes › Calendarios."
         if status["events"] != "granted":
             return "AgoraOne aún no tiene permiso para leer tus calendarios: dáselo en Ajustes › Calendarios."
         return None
@@ -97,12 +96,17 @@ def calendar_router(settings: Settings) -> APIRouter:
     @router.get("/calendar/calendars")
     async def calendars():
         store = calendar_store.shared()
-        if problem := ready(store):
+        status = await run_in_threadpool(store.status)
+        if status["reminders"] != "granted" and (problem := problem_with(status)):
             return {"calendars": [], "problem": problem}
-        found = await run_in_threadpool(store.calendars)
+        try:
+            read = getattr(store, "read_calendars", None)
+            found, problems = await run_in_threadpool(read) if read is not None else (await run_in_threadpool(store.calendars), [])
+        except calendar_store.CalendarError as error:
+            return {"calendars": [], "problem": str(error)}
         chosen = await db(calendar_store.settings)
         return {"calendars": [{**c, "scopeId": None, "confidentiality": "normal", "hidden": False, **chosen.get(c["id"], {})} for c in found],
-                "problem": None}
+                "problem": " ".join(problems) or None}
 
     @router.put("/calendar/calendars/{calendar_id}")
     async def change(calendar_id: str, body: CalendarChange):
@@ -124,20 +128,22 @@ def calendar_router(settings: Settings) -> APIRouter:
         """«hoy», «mañana» or «semana», or any period from `from` to `to` (local days, both included) for the
         calendar views (day, week, month, year)."""
         store = calendar_store.shared()
-        if problem := ready(store):
+        status = await run_in_threadpool(store.status)
+        if problem := problem_with(status):
             return {"events": [], "reminders": [], "overlaps": [], "problem": problem,
-                    "unavailable": store.status()["events"] == "unavailable"}
+                    "unavailable": status["events"] == "unavailable"}
         if (first is None) != (last is None):
             return JSONResponse({"error": "Indica «from» y «to» juntos."}, status_code=422)
         try:
             start, end = calendar_store.dates_range(first, last) if first and last else calendar_store.day_range(when)
         except calendar_store.CalendarError as error:
             return JSONResponse({"error": str(error)}, status_code=422)
+        problems: list[str] = []
         try:
-            found = await db(lambda c: calendar_store.agenda(c, store, start, end, describe=True))
+            found = await db(lambda c: calendar_store.agenda(c, store, start, end, describe=True, problems=problems))
         except calendar_store.CalendarError as error:
             return {"events": [], "reminders": [], "overlaps": [], "problem": str(error)}
-        return {**found, "from": start.isoformat(), "to": end.isoformat(), "problem": None}
+        return {**found, "from": start.isoformat(), "to": end.isoformat(), "problem": " ".join(problems) or None}
 
     def origin_problem(body) -> str | None:
         """A card is one mail or one conversation, never both (their ids are different spaces); a conversation must
@@ -170,8 +176,11 @@ def calendar_router(settings: Settings) -> APIRouter:
     @router.post("/calendar/events", status_code=201)
     async def create_event(body: EventIn):
         store = calendar_store.shared()
-        if problem := ready(store):
+        status = await run_in_threadpool(store.status)
+        if problem := problem_with(status):
             return refuse(problem, 409)
+        if body.calendarId is None and status.get("nativeEvents", "granted") != "granted":
+            return refuse("Elige el calendario de destino.")
         if body.end <= body.start and not body.allDay:
             return refuse("El evento tiene que terminar después de empezar.")
         start, end = body.start.astimezone(), (body.end if body.end > body.start else body.start + timedelta(days=1)).astimezone()
@@ -180,6 +189,9 @@ def calendar_router(settings: Settings) -> APIRouter:
 
         def check_and_create():
             with database() as connection:  # a clash never names an event of a hidden calendar
+                if body.calendarId and body.calendarId.startswith(calendar_store.GOOGLE_PREFIX):
+                    if calendar_store.settings(connection).get(body.calendarId, {}).get("hidden"):
+                        raise calendar_store.CalendarError("Ese calendario está oculto en Ajustes.")
                 existing = calendar_edit.visible_events(connection, store, start - timedelta(days=1), end + timedelta(days=1))
             clash = [] if body.allDay else calendar_store.clashes(calendar_store._iso(start), calendar_store._iso(end), existing)
             if clash and not body.overlapOk:
@@ -192,17 +204,17 @@ def calendar_router(settings: Settings) -> APIRouter:
         except calendar_store.CalendarError as error:
             return refuse(str(error))
         except Exception:  # noqa: BLE001 - EventKit failing says so
-            return refuse("macOS no dejó guardar el evento.")
+            return refuse("No se pudo guardar el evento.")
         if made is None:
             return refuse("Se solapa con otros eventos: confírmalo si aun así lo quieres.", 409,
                           clashes=[{"title": e["title"], "start": e["start"], "end": e["end"]} for e in clash])
         return {"id": made, "clashes": len(clash)}
 
     @router.get("/calendar/event")
-    async def event_detail(event_id: str = Query(alias="id", min_length=1, max_length=400)):
+    async def event_detail(event_id: str = Query(alias="id", min_length=1, max_length=calendar_store.EVENT_ID_LIMIT)):
         """One event whole (notes, video-call links, people) and whether the user may change it here."""
         store = calendar_store.shared()
-        if problem := ready(store):
+        if problem := problem_with(await run_in_threadpool(store.status)):
             return refuse(problem, 409)
         try:
             return await db(lambda c: calendar_edit.shown(c, store, event_id))
@@ -215,7 +227,7 @@ def calendar_router(settings: Settings) -> APIRouter:
     async def event_change(body: EventChange):
         """Changes one of the user's own events (that occurrence only), as they confirmed it; warns of clashes first."""
         store = calendar_store.shared()
-        if problem := ready(store):
+        if problem := problem_with(await run_in_threadpool(store.status)):
             return refuse(problem, 409)
         if body.end <= body.start and not body.allDay:
             return refuse("El evento tiene que terminar después de empezar.")
@@ -237,7 +249,7 @@ def calendar_router(settings: Settings) -> APIRouter:
         except calendar_store.CalendarError as error:
             return refuse(str(error))
         except Exception:  # noqa: BLE001
-            return refuse("macOS no dejó guardar el cambio.")
+            return refuse("No se pudo guardar el cambio.")
         if made is None:
             return refuse("Se solapa con otros eventos: confírmalo si aun así lo quieres.", 409,
                           clashes=[{"title": e["title"], "start": e["start"], "end": e["end"]} for e in clash])
@@ -246,7 +258,10 @@ def calendar_router(settings: Settings) -> APIRouter:
     @router.post("/calendar/reminders", status_code=201)
     async def create_reminder(body: ReminderIn):
         store = calendar_store.shared()
-        if store.status()["reminders"] != "granted":
+        status = (await run_in_threadpool(store.status))["reminders"]
+        if status == "unavailable":
+            return refuse("Recordatorios no está disponible aquí.", 409)
+        if status != "granted":
             return refuse("AgoraOne aún no tiene permiso para Recordatorios: dáselo en Ajustes › Calendarios.", 409)
         if problem := await run_in_threadpool(origin_problem, body):
             return refuse(problem)

@@ -47,6 +47,9 @@ from .mail_summarizer import Budget, SummaryHealth, summary_worker
 from .routes_inbox import inbox_router
 from .routes_fiscal import fiscal_router
 from . import calendar_store, calls, tts
+from .calendar_composite import CompositeStore
+from .calendar_google_accounts import GoogleAccounts
+from .calendar_google_oauth import GoogleLogin
 from .routes_alerts import alerts_router
 from .routes_jobs import jobs_router
 from .routes_orca import orca_router
@@ -64,6 +67,7 @@ from . import crmdev_sync, modules
 from .meetings import Recorder
 from .meeting_notes import Worker
 from .routes_calendar import calendar_router
+from .routes_calendar_google import google_calendar_router
 from .routes_central import CentralHealth, central_router, central_worker
 from .routes_central_views import central_views_router
 from .routes_central_write import central_write_router
@@ -118,6 +122,8 @@ def create_app(
     central_health = CentralHealth()
     crmdev_health = crmdev_sync.CrmdevHealth()
     secrets = secrets or KeychainSecrets()
+    google_calendars = GoogleAccounts(settings.data_dir, secrets)
+    google_login = GoogleLogin(google_calendars)
     supervisor = Supervisor(settings.data_dir, secrets)
     serve_supervisor = ServeSupervisor(settings.data_dir, secrets, VoiceMcp(settings.data_dir, embedder))
     call_proposals: dict[str, dict] = {}  # the proposals of the calls' turn are confirmed through the assistant's own routes
@@ -189,6 +195,7 @@ def create_app(
             yield
         finally:
             stop.set()
+            google_login.close()
             supervisor.shutdown()
             serve_supervisor.shutdown()
             recorder.stop_all()
@@ -300,9 +307,9 @@ def create_app(
     app.include_router(fabrica_window_router(settings))
     app.include_router(quotes_router(settings, secrets))
     app.include_router(clients_router(settings, secrets, crmdev_health))
-    if calendar is not None:
-        calendar_store.use(calendar)
+    calendar_store.use(calendar if calendar is not None else CompositeStore(calendar_store.default_store(), google_calendars.sources))
     app.include_router(calendar_router(settings))
+    app.include_router(google_calendar_router(google_calendars, google_login))
     if contacts is not None:
         calls.use_contacts(contacts)
     app.include_router(alerts_router(settings, **({'call_reader': call_reader} if call_reader else {})))
