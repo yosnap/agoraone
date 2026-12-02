@@ -220,5 +220,6 @@ def listing(connection: sqlite3.Connection) -> list[dict]:
     for row in rows:
         errand = json.loads(row["errand"]) if row["errand"] else None
         out.append({"key": row["key"], "kind": row["kind"], "name": row["name"], "state": row["state"], "reason": row["reason"], "since": row["first_seen_at"], "fingerprint": row["fingerprint"],
-                    "errand": errand and {"mode": "launch" if is_launch(errand) else "errand", "bot": target_name(errand), "project": errand["project"], "repo": errand["repo"], "subject": errand["subject"], "body": errand["body"]}})
+                    "errand": errand and {"mode": "launch" if is_launch(errand) else "errand", **({"agent": errand["agent"]} if is_launch(errand) else {}),
+                                          "bot": target_name(errand), "project": errand["project"], "repo": errand["repo"], "subject": errand["subject"], "body": errand["body"]}})
     return out

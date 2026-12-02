@@ -173,3 +173,11 @@ def test_the_list_shows_the_launch_with_its_exact_errand_and_no_secrets(database
     assert shown[0]["errand"]["mode"] == "launch" and shown[0]["errand"]["bot"] == "Claude Code" and shown[0]["errand"]["body"] == errand_of(database)["body"]
     text = json.dumps(shown, ensure_ascii=False)
     assert "/proyectos/" not in text and "token" not in text.lower() and "203.0.113.7" not in text and "sk-abc" not in text
+
+
+def test_the_list_exposes_the_frozen_agent_not_the_current_setting(database, monkeypatch, launches):
+    orca = ready(database, monkeypatch, agent="codex")
+    watch.save_settings(database, {"launchAgent": "claude"}, orca)
+    assert watch.settings(database)["launchAgent"] == "claude"
+    shown = approval.listing(database)[0]["errand"]
+    assert shown["mode"] == "launch" and shown["agent"] == "codex"
