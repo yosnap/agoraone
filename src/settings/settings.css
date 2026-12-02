@@ -69,3 +69,17 @@ li.open .compact-chevron { transform:rotate(180deg) }
 .mail-servers > summary { cursor:pointer }
 .mail-servers-actions { align-self:end; justify-content:flex-end; padding-bottom:1px }
 .mail-new { gap:14px }
+
+/* Local folder of each repository: a bordered list that scrolls on its own, one row per repository with its name,
+   its folder (or Orca) and the actions on the right; it stacks on narrow screens. */
+.repo-folders-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin:8px 0; font-size:12px }
+.repo-folders-bar input { flex:1 1 240px; min-width:0; border:1px solid var(--c-cbd6c9); border-radius:9px; padding:9px 12px; background:var(--c-fffffa); color:var(--c-173d3c); font:inherit; font-size:13px }
+.repo-folders-list { list-style:none; margin:0; padding:0; border:1px solid var(--c-edf0e8); border-radius:10px; max-height:520px; overflow-y:auto }
+.repo-folders-list li { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:6px 16px; align-items:center; padding:10px 14px; border-bottom:1px solid var(--c-edf0e8); font-size:13px }
+.repo-folders-list li:last-child { border-bottom:0 }
+.repo-folders-name { display:flex; flex-direction:column; gap:2px; min-width:0 }
+.repo-folders-name > span, .repo-folders-name small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.repo-folders-path { display:flex; align-items:center; gap:8px; min-width:0; font-size:12px }
+.repo-folders-path code { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px }
+.repo-folders-list .actions { justify-content:flex-end; flex-wrap:nowrap }
+@media (max-width:720px) { .repo-folders-list li { grid-template-columns:minmax(0,1fr) } .repo-folders-list .actions { justify-content:flex-start } }
