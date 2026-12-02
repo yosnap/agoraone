@@ -150,6 +150,8 @@ def approve(connection: sqlite3.Connection, key: str, token: str | None, channel
         errand = json.loads(row["errand"] or "null")
         if not isinstance(errand, dict) or fingerprint(errand) != row["fingerprint"]:
             raise ApprovalError("El encargo cambió: revísalo de nuevo.")
+        if row["screen_only"] and channel != "screen":
+            raise ApprovalError("Este aviso solo se aprueba desde la pantalla.")
         if channel == "screen":
             if not seen or not secrets.compare_digest(seen, row["fingerprint"] or ""):
                 raise ApprovalError("El encargo cambió desde que lo viste: revísalo de nuevo.")

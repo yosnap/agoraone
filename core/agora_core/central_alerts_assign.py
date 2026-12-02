@@ -13,7 +13,7 @@ from . import central_alerts_approve as approve, central_alerts_route as routing
 from .db import now, transaction
 
 TARGET = re.compile(r"^(?:bot:([A-Za-z0-9_.:-]{1,64})|agent:(claude|codex)|issue|vscode)$")
-BUSY = ("sending", "sent", "unsure")
+BUSY = ("sending", "sent", "unsure", "failed")  # a failed one may have gone out (an Orca space exists, `gh` timed out): never reopened
 
 
 class AssignError(ValueError):
@@ -59,7 +59,7 @@ def assign(connection: sqlite3.Connection, target, key: str, destination: str, r
             raise AssignError("Esta alerta ya se envió: no se puede asignar otra vez.", 409)
         if row:
             connection.execute("UPDATE central_alert_watch SET state = 'ready', reason = NULL, fingerprint = ?, errand = ?, closed_at = NULL, token_hash = NULL, token_expires_at = NULL, "
-                               "telegram_token_hash = NULL, telegram_token_expires_at = NULL WHERE key = ?", (print_, json.dumps(errand, ensure_ascii=False), key))
+                               "telegram_token_hash = NULL, telegram_token_expires_at = NULL WHERE key = ? AND state IN ('notice', 'ready', 'closed', 'dismissed')", (print_, json.dumps(errand, ensure_ascii=False), key))
         else:
             connection.execute("INSERT INTO central_alert_watch (key, kind, name, first_seen_at, last_seen_at, state, fingerprint, errand, screen_only) VALUES (?, ?, ?, ?, ?, 'ready', ?, ?, ?)",
                                (key, kind, name, now(), now(), print_, json.dumps(errand, ensure_ascii=False), 1 if notice else 0))

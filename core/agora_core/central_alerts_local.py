@@ -46,9 +46,11 @@ def _vscode(errand: dict, runner) -> dict:
         raise approve.ApprovalError(str(error)) from None
     copied = _copy(errand["body"], runner)
     try:
-        runner([code, folder], capture_output=True, timeout=20)  # argument list, no shell
+        opened = runner([code, folder], capture_output=True, timeout=20)  # argument list, no shell
     except (OSError, subprocess.SubprocessError):
         raise approve.ApprovalError("VS Code no se pudo abrir.") from None
+    if getattr(opened, "returncode", 0) != 0:
+        raise approve.ApprovalError("VS Code no se pudo abrir: «code» terminó con error.")
     return {"mode": "vscode", "bot": "VS Code", "project": errand["project"], "copied": copied,
             "message": "Abierto en VS Code; el encargo está en el portapapeles." if copied else "Abierto en VS Code; no pude copiar el encargo: cópialo desde la vista previa."}
 

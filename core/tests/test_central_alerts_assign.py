@@ -138,3 +138,34 @@ def test_a_local_errand_reaches_the_phone_only_as_a_plain_notice(database, monke
     row = database.execute("SELECT * FROM central_alert_watch WHERE key = 'web-down-x'").fetchone()
     text, buttons = telegram._texts(database, row)
     assert buttons is False and approval.issue_token(database, "web-down-x", "telegram") is None
+
+
+def test_a_failed_alert_is_not_reopened_by_assigning(database, monkeypatch):
+    orca = start(database, monkeypatch)
+    watch.poll(database, None, orca)
+    database.execute("UPDATE central_alert_watch SET state = 'failed', reason = 'timeout' WHERE key = 'web-down-x'")
+    before = tuple(database.execute("SELECT * FROM central_alert_watch WHERE key = 'web-down-x'").fetchone())
+    with pytest.raises(assigning.AssignError) as caught:
+        assigning.assign(database, object(), "web-down-x", "agent:claude", orca)
+    assert caught.value.status == 409
+    assert tuple(database.execute("SELECT * FROM central_alert_watch WHERE key = 'web-down-x'").fetchone()) == before
+
+
+def test_a_screen_only_notice_is_refused_on_any_phone_channel(database, monkeypatch):
+    orca = start(database, monkeypatch)
+    shown = assigning.assign(database, object(), "ssl-soon-x", "vscode", orca)
+    for channel in ("agentring", "telegram"):
+        with pytest.raises(approval.ApprovalError, match="pantalla"):
+            approval.approve(database, "ssl-soon-x", "token", channel, lambda *a, **k: None, seen=shown["fingerprint"])
+    assert database.execute("SELECT state FROM central_alert_watch WHERE key = 'ssl-soon-x'").fetchone()[0] == "ready"
+
+
+def test_vscode_failing_to_open_leaves_the_alert_ready(database, monkeypatch, tmp_path):
+    orca = start(database, monkeypatch)
+    shown = assigning.assign(database, object(), "ssl-soon-x", "vscode", orca)
+    monkeypatch.setattr(local, "code_binary", lambda: "/usr/bin/code")
+    monkeypatch.setattr(local, "_folder", lambda errand, runner: ("ejemplo/web", str(tmp_path)))
+    monkeypatch.setattr(local, "_copy", lambda text, runner: True)
+    with pytest.raises(approval.ApprovalError, match="error"):
+        approval.approve(database, "ssl-soon-x", None, "screen", lambda argv, **k: subprocess.CompletedProcess(argv, 1, "", "boom"), seen=shown["fingerprint"])
+    assert database.execute("SELECT state FROM central_alert_watch WHERE key = 'ssl-soon-x'").fetchone()[0] == "ready"

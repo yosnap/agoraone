@@ -145,4 +145,5 @@ Desde la Bandeja y desde Central > Alertas, «Asignar a…» elige el destino de
 
 - `POST /central/alerts-watch/{key}/assign` congela el encargo con su huella y devuelve el texto exacto; se envía con la aprobación de siempre (`approve`, desde la pantalla). Un destino inválido da 400; lo privado o «solo en este Mac» se rechaza (409) y sigue en aviso.
 - Los avisos (nivel distinto de `critical`) se leen de Central a demanda y se asignan solo en pantalla: nunca llegan a Telegram ni a agentring. Las asignaciones a issue o VS Code tampoco preguntan nada al móvil.
+- Una alerta crítica que el sondeo aún no había visto y se asigna en pantalla queda con `screen_only=0`, como cualquier crítica: puede ir al móvil si la regla de alertas críticas está encendida.
 - El texto de la alerta es dato en todos los destinos.
