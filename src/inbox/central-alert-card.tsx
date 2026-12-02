@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { approveAlert, dismissAlert, getWatchedAlerts, isNoticeOnly, approveLabel, type WatchedAlert } from '../api/central-alerts';
+import { approveAlert, dismissAlert, getWatchedAlerts, isNoticeOnly, approveLabel, approveNote, approvedNote, type WatchedAlert } from '../api/central-alerts';
 import { LoadError } from '../ui/load-state';
 
 /** A critical alert from Central: the exact errand that would go to the Orca bot (text as data) and the two buttons. */
@@ -12,7 +12,7 @@ export function CentralAlertCard({ alert, busy, onApprove, onDismiss }: { alert:
         <p className="muted">{alert.errand!.project} · {alert.errand!.repo}</p>
         <p><strong>{alert.errand!.subject}</strong></p>
         <pre className="errand-text">{alert.errand!.body}</pre>
-        <p className="muted">Se enviará tal cual al bot {alert.errand!.bot}, a un chat nuevo.</p>
+        <p className="muted">{approveNote(alert)}</p>
       </>}
     <div className="inbox-actions">
       {!notice && <button type="button" className="button primary" disabled={busy} onClick={onApprove}>{approveLabel(alert)}</button>}
@@ -40,7 +40,7 @@ export function CentralAlerts({ onNote }: { onNote: (text: string) => void }) {
     <h2>Alertas críticas de Central <span className="muted">· {alerts.length}</span></h2>
     {error && <LoadError message={error}/>}
     <ul className="inbox-cards">{alerts.map(alert => <CentralAlertCard key={alert.key} alert={alert} busy={busy}
-      onApprove={() => void act(() => approveAlert(alert.key, alert.fingerprint ?? ''), 'Encargo enviado al bot.')}
+      onApprove={() => void act(() => approveAlert(alert.key, alert.fingerprint ?? ''), approvedNote(alert))}
       onDismiss={() => void act(() => dismissAlert(alert.key), 'Alerta descartada.')}/>)}</ul>
   </div>;
 }
