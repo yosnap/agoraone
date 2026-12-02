@@ -72,9 +72,16 @@ def log_path(data_dir: Path) -> Path:
     return data_dir / "logs" / LOG_NAME
 
 
+def quiet_http_loggers() -> None:
+    """httpx and httpcore log every request URL at INFO; some URLs carry a key (Telegram's `bot<token>`), so keep them at WARNING."""
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
 def setup(data_dir: Path) -> logging.Logger:
     """Sends the core's loggers (`agora_core.*`) to the rotating file once per data folder, and logs uncaught errors
     of background threads there too."""
+    quiet_http_loggers()
     logger = logging.getLogger("agora_core")
     path = log_path(data_dir)
     with _lock:
