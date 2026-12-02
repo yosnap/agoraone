@@ -22,6 +22,10 @@ export const dismissAlert = (key: string) => core<{ dismissed: boolean }>(`/cent
 
 /** A card without an errand is only a notice: nothing can be sent for it. */
 export const isNoticeOnly = (alert: WatchedAlert) => alert.errand === null;
+const SETTLED: Record<string, string> = { sent: 'Ya se envió.', failed: 'El envío falló y no se reintenta.', unsure: 'No se sabe si llegó a enviarse.', sending: 'Se está enviando.' };
+/** Only an alert still waiting can be approved; a settled one would answer 409. */
+export const canApprove = (alert: WatchedAlert) => alert.errand !== null && !(alert.state in SETTLED);
+export const settledText = (alert: WatchedAlert) => alert.reason ?? SETTLED[alert.state] ?? '';
 export const isLaunch = (alert: WatchedAlert) => alert.errand?.mode === 'launch';
 const agentName = (alert: WatchedAlert) => LAUNCH_AGENTS[alert.errand?.agent ?? 'claude'] ?? LAUNCH_AGENTS.claude;
 export const approveLabel = (alert: WatchedAlert) => !alert.errand ? '' : isLaunch(alert) ? `Arreglar con ${agentName(alert)}` : `Aprobar y enviar a ${alert.errand.bot}`;

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { approveAlert, dismissAlert, getWatchedAlerts, isNoticeOnly, approveLabel, approveNote, approvedNote, type WatchedAlert } from '../api/central-alerts';
+import { approveAlert, dismissAlert, getWatchedAlerts, isNoticeOnly, canApprove, settledText, approveLabel, approveNote, approvedNote, type WatchedAlert } from '../api/central-alerts';
 import { LoadError } from '../ui/load-state';
 
 /** A critical alert from Central: the exact errand that would go to the Orca bot (text as data) and the two buttons. */
@@ -15,7 +15,8 @@ export function CentralAlertCard({ alert, busy, onApprove, onDismiss }: { alert:
         <p className="muted">{approveNote(alert)}</p>
       </>}
     <div className="inbox-actions">
-      {!notice && <button type="button" className="button primary" disabled={busy} onClick={onApprove}>{approveLabel(alert)}</button>}
+      {!notice && !canApprove(alert) && <span className="muted">{settledText(alert)}</span>}
+      {!notice && canApprove(alert) && <button type="button" className="button primary" disabled={busy} onClick={onApprove}>{approveLabel(alert)}</button>}
       <button type="button" className="button" disabled={busy} onClick={onDismiss}>Descartar</button>
     </div>
   </li>;
