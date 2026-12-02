@@ -220,7 +220,7 @@ def preview(connection: sqlite3.Connection, args: dict, runner=subprocess.run, s
             "source": launch["source"], "subject": _subject(launch["project"], str(args.get("task") or "")), "body": body}
 
 
-def send(connection: sqlite3.Connection, plan: dict, runner=subprocess.run, secrets_store=None) -> dict:
+def send(connection: sqlite3.Connection, plan: dict, runner=subprocess.run, secrets_store=None, actor: str = "user") -> dict:
     """«Enviar a <bot>»: checks again what may have changed since the preview and sends it once, from the mailbox, to a
     new chat of the bot (never its Home chat). Keeps what identifies it, never its text."""
     from .db import now, transaction
@@ -244,8 +244,8 @@ def send(connection: sqlite3.Connection, plan: dict, runner=subprocess.run, secr
                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (message_id, plan["bot"]["id"], plan["bot"]["name"], plan["kind"], plan["subject"], plan["client"], plan["project"],
                             plan["repo"], source.get("kind") or ("follow" if plan.get("chat") else "project"), plan.get("chat"), now()))
-        connection.execute("INSERT INTO action_log (occurred_at, actor, action, outcome, detail) VALUES (?, 'user', 'orca.bot', 'done', ?)",
-                           (now(), json.dumps({"bot": plan["bot"]["name"], "tipo": plan["kind"], "proyecto": plan["project"],
+        connection.execute("INSERT INTO action_log (occurred_at, actor, action, outcome, detail) VALUES (?, ?, 'orca.bot', 'done', ?)",
+                           (now(), actor, json.dumps({"bot": plan["bot"]["name"], "tipo": plan["kind"], "proyecto": plan["project"],
                                                "origen": source.get("kind") or "project"}, ensure_ascii=False)))
     return {"messageId": message_id, "bot": plan["bot"]["name"], "kind": plan["kind"]}
 

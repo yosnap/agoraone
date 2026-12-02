@@ -5,7 +5,7 @@ import re
 import sqlite3
 import subprocess
 
-from . import central, central_api, central_views, orca_bots, orca_launch
+from . import central, central_alerts_approve as approve, central_api, central_views, orca_bots, orca_launch
 
 PROJECT_HREF = re.compile(r"^/proyectos/([A-Za-z0-9_-]{1,64})$")
 SERVER_HREF = re.compile(r"^/servidores/([A-Za-z0-9_-]{1,64})$")
@@ -25,6 +25,13 @@ def _private(connection: sqlite3.Connection, *names: str) -> bool:
                               (name, f"Clientes/{name}")).fetchone():
             return True
     return False
+
+
+def safe_name(value, fallback: str = "") -> str:
+    """A name written in Central as one short line of data: no newline, address, IP, path nor key-looking text."""
+    if not isinstance(value, str):
+        return fallback
+    return approve._data(" ".join(value.split()), 120) or fallback
 
 
 def _bot(settings: dict, kind: str, bots: list[dict]) -> dict | None:
@@ -47,9 +54,9 @@ def route(connection: sqlite3.Connection, target: central_api.Connection, alert:
             return notice("No hay un bot de Orca elegido para este tipo de alerta.")
         orca_bots.handle(connection, runner)
         if kind in SERVER_KINDS:
-            return {"mode": "errand", "bot": bot, "client": "", "project": _clean_name(alert), "repo": ""}
+            return {"mode": "errand", "bot": bot, "client": "", "project": safe_name(alert.get("title"), "alerta"), "repo": ""}
         record = central_api.request(target, "GET", central_views.ITEM_PATHS["proyectos"].format(id=matched.group(1)), None)
-        name = record.get("name") if isinstance(record, dict) and isinstance(record.get("name"), str) else _clean_name(alert)
+        name = record.get("name") if isinstance(record, dict) and isinstance(record.get("name"), str) else safe_name(alert.get("title"), "alerta")
         client = record.get("client") if isinstance(record, dict) else None
         client = client.get("name") if isinstance(client, dict) else client
         client = client if isinstance(client, str) else ""
@@ -60,11 +67,7 @@ def route(connection: sqlite3.Connection, target: central_api.Connection, alert:
             return notice("El proyecto no tiene un repositorio de GitHub en Central.")
         if repo.lower() not in orca_launch.projects(runner):
             return notice("El repositorio del proyecto no está registrado en Orca.")
-        return {"mode": "errand", "bot": bot, "client": client, "project": name, "repo": repo}
+        return {"mode": "errand", "bot": bot, "client": safe_name(client), "project": safe_name(name, "alerta"), "repo": repo}
     except (orca_launch.OrcaError, central_api.CentralApiError):
         return notice("No se pudo preparar el encargo: Orca o Central no respondieron o falta el buzón de AgoraOne.")
 
-
-def _clean_name(alert: dict) -> str:
-    title = alert.get("title")
-    return (central_views._text(title, 120) or "alerta") if isinstance(title, str) else "alerta"

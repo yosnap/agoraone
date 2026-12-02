@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 from . import central_alerts_approve as approve, central_alerts_route as routing, central_api, central_views, modules, orca_bots, orca_launch
@@ -15,6 +16,8 @@ from .db import DB_NAME, connect, now, transaction
 
 SETTING = "central.alerts_watch"
 DEFAULT_MINUTES, MIN_MINUTES, MAX_MINUTES = 5, 2, 240
+MAX_KIND = 40
+TICK_SECONDS = 60
 BOT_KINDS = ("web", "ssl", "deps")
 KEY = re.compile(r"^[A-Za-z0-9._:-]{1,120}$")
 DEFAULTS = {"enabled": False, "minutes": DEFAULT_MINUTES, "bots": {}, "serverBot": None, "skipQuiet": False}
@@ -38,7 +41,7 @@ def save_settings(connection: sqlite3.Connection, changes: dict, runner=subproce
     if "serverBot" in changes:
         merged["serverBot"] = changes["serverBot"] or None
     if isinstance(changes.get("bots"), dict):
-        merged["bots"] = {k: v for k, v in changes["bots"].items() if k in BOT_KINDS and v}
+        merged["bots"] = {k: v for k, v in {**merged["bots"], **changes["bots"]}.items() if k in BOT_KINDS and v}
     merged["minutes"] = max(MIN_MINUTES, int(merged["minutes"]))
     chosen = {*merged["bots"].values(), *([merged["serverBot"]] if merged["serverBot"] else [])}
     if chosen:
@@ -53,7 +56,8 @@ def save_settings(connection: sqlite3.Connection, changes: dict, runner=subproce
     return settings(connection)
 
 
-def _freeze(connection: sqlite3.Connection, target, alert: dict, config: dict, runner) -> None:
+def _freeze(connection: sqlite3.Connection, target, alert: dict, config: dict, runner) -> bool:
+    """Freezes the alert's errand; False when a sending of that alert is in progress (its row is never touched)."""
     kind, key = alert["kind"], alert["key"]
     name = approve._data(alert.get("title"), 120) or "alerta"
     routed = routing.route(connection, target, alert, config, runner)
@@ -65,10 +69,14 @@ def _freeze(connection: sqlite3.Connection, target, alert: dict, config: dict, r
     else:
         reason = routed["reason"]
     with transaction(connection):
+        current = connection.execute("SELECT state FROM central_alert_watch WHERE key = ?", (key,)).fetchone()
+        if current and current["state"] == "sending":
+            return False
         connection.execute("DELETE FROM central_alert_watch WHERE key = ?", (key,))
         connection.execute("INSERT INTO central_alert_watch (key, kind, name, first_seen_at, last_seen_at, state, reason, fingerprint, errand) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (key, kind, name, now(), now(), state, reason, print_, json.dumps(errand, ensure_ascii=False) if errand else None))
         approve.log(connection, "detectada", kind)
+    return True
 
 
 def poll(connection: sqlite3.Connection, secrets, runner=subprocess.run) -> int:
@@ -81,7 +89,7 @@ def poll(connection: sqlite3.Connection, secrets, runner=subprocess.run) -> int:
         return 0
     data = central_api.request(target, "GET", central_views.LIST_PATHS["alertas"], None)
     alerts = [a for a in central_views._rows(data, "alerts") if a.get("level") == "critical" and isinstance(a.get("key"), str) and KEY.fullmatch(a["key"])
-              and isinstance(a.get("kind"), str)]
+              and isinstance(a.get("kind"), str) and len(a["kind"]) <= MAX_KIND]
     listed = {a["key"] for a in alerts}
     known = {r["key"]: r for r in connection.execute("SELECT key, closed_at FROM central_alert_watch")}
     fresh = 0
@@ -89,8 +97,10 @@ def poll(connection: sqlite3.Connection, secrets, runner=subprocess.run) -> int:
         if alert["key"] in known and known[alert["key"]]["closed_at"] is None:
             connection.execute("UPDATE central_alert_watch SET last_seen_at = ? WHERE key = ?", (now(), alert["key"]))
             continue
-        _freeze(connection, target, alert, config, runner)
-        fresh += 1
+        try:
+            fresh += 1 if _freeze(connection, target, alert, config, runner) else 0
+        except Exception as error:  # noqa: BLE001 - one bad alert never stops the cycle; nothing of its text is logged
+            print(f"AgoraOne núcleo: una alerta de Central no se pudo preparar ({type(error).__name__})", file=sys.stderr)
     for key, row in known.items():
         if key not in listed and row["closed_at"] is None:
             with transaction(connection):
@@ -99,18 +109,30 @@ def poll(connection: sqlite3.Connection, secrets, runner=subprocess.run) -> int:
     return fresh
 
 
+def tick(data_dir: Path, secrets, state: dict, clock=time.monotonic) -> None:
+    """One wake-up: rereads the rule and the interval, and asks Central only when the interval has elapsed since the last ask."""
+    connection = connect(data_dir / DB_NAME)
+    try:
+        config = settings(connection)
+        if not config["enabled"]:
+            return
+        last = state.get("last")
+        if last is not None and clock() - last < config["minutes"] * 60:
+            return
+        state["last"] = clock()
+        poll(connection, secrets)
+    finally:
+        connection.close()
+
+
 def run(own: threading.Event, data_dir: Path, secrets) -> None:
-    """Worker loop (under `modules.gated('central', ...)`): wakes up at the chosen interval and survives anything, saying nothing of the data."""
+    """Worker loop (under `modules.gated('central', ...)`): wakes up every minute so a rule switched on does not wait a whole
+    interval, and survives anything, saying nothing of the data."""
     own.wait(45)
+    state: dict = {}
     while not own.is_set():
-        minutes = DEFAULT_MINUTES
         try:
-            connection = connect(data_dir / DB_NAME)
-            try:
-                minutes = settings(connection)["minutes"]
-                poll(connection, secrets)
-            finally:
-                connection.close()
+            tick(data_dir, secrets, state)
         except Exception as error:  # noqa: BLE001 - the worker never dies because of an alert
             print(f"AgoraOne núcleo: vigilante de alertas de Central en pausa ({type(error).__name__})", file=sys.stderr)
-        own.wait(minutes * 60)
+        own.wait(TICK_SECONDS)

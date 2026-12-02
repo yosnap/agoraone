@@ -21,6 +21,11 @@ OFF = "El módulo Central está apagado."
 KEY = re.compile(watch.KEY.pattern)
 
 
+class ApproveIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fingerprint: str = Field(min_length=1, max_length=128)
+
+
 class BotsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     web: str | None = Field(default=None, max_length=64)
@@ -86,13 +91,13 @@ def central_alerts_router(settings: Settings) -> APIRouter:
         return await db(lambda connection: {"alerts": approval.listing(connection)})
 
     @router.post("/central/alerts-watch/{key}/approve")
-    async def approve(key: str):
+    async def approve(key: str, body: ApproveIn):
         if not KEY.fullmatch(key):
             return JSONResponse({"error": "Alerta desconocida."}, status_code=404)
 
         def send(connection):
             try:
-                sent = approval.approve(connection, key, None, "screen")
+                sent = approval.approve(connection, key, None, "screen", seen=body.fingerprint)
             except approval.ApprovalError as error:
                 return JSONResponse({"error": str(error)}, status_code=409)
             except orca_launch.OrcaError as error:

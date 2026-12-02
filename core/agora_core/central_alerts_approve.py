@@ -78,10 +78,15 @@ def issue_token(connection: sqlite3.Connection, key: str) -> str | None:
     return token
 
 
-def approve(connection: sqlite3.Connection, key: str, token: str | None, channel: str, runner=subprocess.run, secrets_store=None) -> dict:
-    """One approval, one sending. From the screen the user's press is the approval; from a phone the token is."""
+def approve(connection: sqlite3.Connection, key: str, token: str | None, channel: str, runner=subprocess.run, secrets_store=None,
+            seen: str | None = None) -> dict:
+    """One approval, one sending. From the screen the user's press is the approval, bound to the fingerprint of the errand
+    they saw (`seen`); from a phone the token is, and the rule must be on."""
+    from . import central_alerts_route, central_alerts_watch
+
     if channel not in CHANNELS:
         raise ApprovalError("Canal desconocido.")
+    refusal = None
     with transaction(connection):  # the check and the change of state are one step: two approvals cannot both pass
         row = connection.execute("SELECT * FROM central_alert_watch WHERE key = ?", (key,)).fetchone()
         if not row or row["closed_at"] or row["state"] != "ready":
@@ -89,20 +94,32 @@ def approve(connection: sqlite3.Connection, key: str, token: str | None, channel
         errand = json.loads(row["errand"] or "null")
         if not isinstance(errand, dict) or fingerprint(errand) != row["fingerprint"]:
             raise ApprovalError("El encargo cambió: revísalo de nuevo.")
-        if channel != "screen":
+        if channel == "screen":
+            if not seen or not secrets.compare_digest(seen, row["fingerprint"] or ""):
+                raise ApprovalError("El encargo cambió desde que lo viste: revísalo de nuevo.")
+        else:
+            if not central_alerts_watch.settings(connection)["enabled"]:
+                raise ApprovalError("La regla de alertas críticas está apagada: apruébalo desde la pantalla.")
             expired = not row["token_expires_at"] or row["token_expires_at"] < now()
             if not token or not row["token_hash"] or expired or not secrets.compare_digest(_hash(token, key, row["fingerprint"]), row["token_hash"]):
                 raise ApprovalError("La aprobación no es válida o caducó.")
-        connection.execute("UPDATE central_alert_watch SET state = 'sending', token_hash = NULL, token_expires_at = NULL, channel = ?, approved_at = ? WHERE key = ?",
-                           (channel, now(), key))
-        log(connection, "aprobada", row["kind"])
+        if central_alerts_route._private(connection, errand.get("project"), errand.get("client")):
+            refusal = "Ahora es privado o solo en este Mac: no se envía, queda como aviso."
+            connection.execute("UPDATE central_alert_watch SET state = 'notice', reason = ?, token_hash = NULL, token_expires_at = NULL WHERE key = ?", (refusal, key))
+            log(connection, "privada", row["kind"], "denied")
+        else:
+            connection.execute("UPDATE central_alert_watch SET state = 'sending', token_hash = NULL, token_expires_at = NULL, channel = ?, approved_at = ? WHERE key = ?",
+                               (channel, now(), key))
+            log(connection, "aprobada", row["kind"])
+    if refusal:
+        raise ApprovalError(refusal)
     try:
-        sent = orca_bots.send(connection, errand, runner, secrets_store)
+        sent = orca_bots.send(connection, errand, runner, secrets_store, actor="user" if channel == "screen" else channel)
     except orca_bots.UnsureSend:
         _finish(connection, key, row["kind"], "unsure", "El envío no se pudo confirmar: míralo en Orca antes de repetirlo.", "failed")
         raise
     except orca_launch.OrcaError as error:
-        _finish(connection, key, row["kind"], "failed", str(error)[:200], "failed")
+        _finish(connection, key, row["kind"], "ready", str(error)[:200], "failed")  # nothing left yet: it can be approved again
         raise
     _finish(connection, key, row["kind"], "sent", None, "done")
     return sent
@@ -111,7 +128,7 @@ def approve(connection: sqlite3.Connection, key: str, token: str | None, channel
 def _finish(connection: sqlite3.Connection, key: str, kind: str, state: str, reason: str | None, outcome: str) -> None:
     with transaction(connection):
         connection.execute("UPDATE central_alert_watch SET state = ?, reason = ? WHERE key = ?", (state, reason, key))
-        log(connection, {"sent": "enviada", "unsure": "sin-confirmar", "failed": "fallida"}[state], kind, outcome)
+        log(connection, {"sent": "enviada", "unsure": "sin-confirmar", "ready": "fallida"}[state], kind, outcome)
 
 
 def dismiss(connection: sqlite3.Connection, key: str) -> bool:
@@ -126,11 +143,11 @@ def dismiss(connection: sqlite3.Connection, key: str) -> bool:
 
 def listing(connection: sqlite3.Connection) -> list[dict]:
     """What the Bandeja shows: the exact errand (its text is already cleaned data), never the href, a token nor Central's raw detail."""
-    rows = connection.execute("SELECT key, kind, name, state, reason, errand, first_seen_at FROM central_alert_watch "
+    rows = connection.execute("SELECT key, kind, name, state, reason, errand, fingerprint, first_seen_at FROM central_alert_watch "
                               "WHERE closed_at IS NULL AND state <> 'dismissed' ORDER BY first_seen_at DESC").fetchall()
     out = []
     for row in rows:
         errand = json.loads(row["errand"]) if row["errand"] else None
-        out.append({"key": row["key"], "kind": row["kind"], "name": row["name"], "state": row["state"], "reason": row["reason"], "since": row["first_seen_at"],
+        out.append({"key": row["key"], "kind": row["kind"], "name": row["name"], "state": row["state"], "reason": row["reason"], "since": row["first_seen_at"], "fingerprint": row["fingerprint"],
                     "errand": errand and {"bot": errand["bot"]["name"], "project": errand["project"], "repo": errand["repo"], "subject": errand["subject"], "body": errand["body"]}})
     return out
