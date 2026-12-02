@@ -30,6 +30,8 @@ def run(own: threading.Event, settings_dir, make_transport, seconds: float = POL
                 connection = connect(settings_dir / DB_NAME)
                 try:
                     poll(connection, transport)
+                    from . import central_alerts_agentring  # aquí dentro: ese módulo usa calls_rules
+                    central_alerts_agentring.handle_replies(connection, transport)
                 finally:
                     connection.close()
         except Exception as error:  # noqa: BLE001 - el motivo es el tipo, nunca el texto

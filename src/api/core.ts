@@ -271,7 +271,7 @@ export const putJevSettings = (changes: JevSettingsIn) => core<JevSettings>('/je
 export const putJevKey = (key: string | null) => core<JevSettings>('/jev/key', { key }, 'PUT');
 
 export type CallMode = 'message' | 'call';
-export type CallRuleName = 'meetings' | 'commitments' | 'orders' | 'daily';
+export type CallRuleName = 'meetings' | 'commitments' | 'orders' | 'daily' | 'central_alerts';
 export type CallRule = { on: boolean; mode: CallMode; hour?: string };
 export type CallLogRow = { at: string; rule: string; kind: string; status: string; motive: string | null };
 export type CallsSettings = Record<CallRuleName, CallRule> & { cap: number; quietFrom: string; quietTo: string; labels: Record<CallRuleName, string>; log: CallLogRow[] };
