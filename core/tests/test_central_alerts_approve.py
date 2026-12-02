@@ -70,16 +70,16 @@ def test_a_phone_needs_the_token_of_that_alert_and_it_works_once(database, monke
     token = approval.issue_token(database, "web-down-x")
     for bad in (None, "", "otro-token"):
         with pytest.raises(approval.ApprovalError):
-            approval.approve(database, "web-down-x", bad, "telegram", orca)
+            approval.approve(database, "web-down-x", bad, "agentring", orca)
     other = approval.issue_token(database, "web-down-y")
     if other:
         with pytest.raises(approval.ApprovalError):
-            approval.approve(database, "web-down-x", other, "telegram", orca)  # another alert's token
+            approval.approve(database, "web-down-x", other, "agentring", orca)  # another alert's token
     assert not sends(orca)
-    approval.approve(database, "web-down-x", token, "telegram", orca)
+    approval.approve(database, "web-down-x", token, "agentring", orca)
     with pytest.raises(approval.ApprovalError):
-        approval.approve(database, "web-down-x", token, "telegram", orca)
-    assert len(sends(orca)) == 1 and database.execute("SELECT channel FROM central_alert_watch WHERE key = 'web-down-x'").fetchone()[0] == "telegram"
+        approval.approve(database, "web-down-x", token, "agentring", orca)
+    assert len(sends(orca)) == 1 and database.execute("SELECT channel FROM central_alert_watch WHERE key = 'web-down-x'").fetchone()[0] == "agentring"
 
 
 def test_an_expired_token_is_refused(database, monkeypatch):

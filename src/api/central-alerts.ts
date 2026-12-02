@@ -6,8 +6,8 @@ const core = <T>(path: string, body?: unknown, method?: string) => request<T>(`/
 // «Aprobar y enviar». El texto de la alerta es dato, siempre se muestra como texto.
 export type AlertBotKind = 'web' | 'ssl' | 'deps';
 export type AlertsWatchSettings = { enabled: boolean; minutes: number; bots: Partial<Record<AlertBotKind, string>>; serverBot: string | null;
-  skipQuiet: boolean; available: { id: string; name: string }[]; problem: string | null };
-export type AlertsWatchSettingsIn = Partial<{ enabled: boolean; minutes: number; bots: Partial<Record<AlertBotKind, string | null>>; serverBot: string | null; skipQuiet: boolean }>;
+  skipQuiet: boolean; telegram: boolean; available: { id: string; name: string }[]; problem: string | null };
+export type AlertsWatchSettingsIn = Partial<{ enabled: boolean; minutes: number; bots: Partial<Record<AlertBotKind, string | null>>; serverBot: string | null; skipQuiet: boolean; telegram: boolean }>;
 export type WatchedAlert = { key: string; kind: string; name: string; state: string; reason: string | null; since: string; fingerprint: string | null;
   errand: { bot: string; project: string; repo: string; subject: string; body: string } | null };
 
@@ -21,3 +21,10 @@ export const dismissAlert = (key: string) => core<{ dismissed: boolean }>(`/cent
 /** A card without an errand is only a notice: nothing can be sent for it. */
 export const isNoticeOnly = (alert: WatchedAlert) => alert.errand === null;
 export const approveLabel = (alert: WatchedAlert) => alert.errand ? `Aprobar y enviar a ${alert.errand.bot}` : '';
+
+// Telegram (1.11): el bot es del usuario; el token vive solo en el Llavero y nunca vuelve. El código de emparejado se ve una vez.
+export type TelegramPairing = { paired: boolean; pairedAt: string | null; codePending: boolean };
+export type TelegramCode = { code: string; expiresAt: string; minutes: number };
+export const getTelegramPairing = () => core<TelegramPairing>('/telegram/pairing');
+export const newTelegramCode = () => core<TelegramCode>('/telegram/pairing/code', {});
+export const forgetTelegramPairing = () => core<TelegramPairing>('/telegram/pairing', undefined, 'DELETE');

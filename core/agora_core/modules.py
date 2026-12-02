@@ -15,9 +15,10 @@ MODULES = {
     "reuniones": "Reuniones", "voz": "Voz y dictado", "musica": "Música", "oficina": "Oficina 3D", "orca": "Orca",
     "whatsapp": "WhatsApp", "jev": "Jev (decisiones)", "presupuestos": "Presupuestos", "central": "Central",
     "fabrica": "Mi fábrica", "crmdev": "CRMDev", "llamadas": "Llamadas",
+    "telegram": "Telegram",
 }
 # Modules that start off and do not follow any connection: the user turns them on (avisos y llamadas al móvil).
-DEFAULT_OFF = frozenset({"llamadas"})
+DEFAULT_OFF = frozenset({"llamadas", "telegram"})
 # Modules that no longer exist: dropped from the saved row the next time anything is saved. Any other unknown name is
 # kept, so a newer module's setting survives a run of an older core (or a revert).
 RETIRED = frozenset({"conectores"})
