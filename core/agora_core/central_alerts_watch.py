@@ -20,7 +20,7 @@ MAX_KIND = 40
 TICK_SECONDS = 60
 BOT_KINDS = ("web", "ssl", "deps")
 KEY = re.compile(r"^[A-Za-z0-9._:-]{1,120}$")
-DEFAULTS = {"enabled": False, "minutes": DEFAULT_MINUTES, "bots": {}, "serverBot": None, "skipQuiet": False}
+DEFAULTS = {"enabled": False, "minutes": DEFAULT_MINUTES, "bots": {}, "serverBot": None, "skipQuiet": False, "telegram": False}
 
 
 def settings(connection: sqlite3.Connection) -> dict:
@@ -29,13 +29,13 @@ def settings(connection: sqlite3.Connection) -> dict:
     bots = saved.get("bots") if isinstance(saved.get("bots"), dict) else {}
     return {"enabled": saved.get("enabled") is True, "minutes": max(MIN_MINUTES, min(MAX_MINUTES, saved["minutes"])) if isinstance(saved.get("minutes"), int) else DEFAULT_MINUTES,
             "bots": {k: v for k, v in bots.items() if k in BOT_KINDS and isinstance(v, str)},
-            "serverBot": saved["serverBot"] if isinstance(saved.get("serverBot"), str) else None, "skipQuiet": saved.get("skipQuiet") is True}
+            "serverBot": saved["serverBot"] if isinstance(saved.get("serverBot"), str) else None, "skipQuiet": saved.get("skipQuiet") is True, "telegram": saved.get("telegram") is True}
 
 
 def save_settings(connection: sqlite3.Connection, changes: dict, runner=subprocess.run) -> dict:
     """Merges the changes; the bots chosen must exist in Orca (ValueError otherwise) and the interval keeps its minimum."""
     merged = settings(connection)
-    for name in ("enabled", "minutes", "skipQuiet"):
+    for name in ("enabled", "minutes", "skipQuiet", "telegram"):
         if changes.get(name) is not None:
             merged[name] = changes[name]
     if "serverBot" in changes:

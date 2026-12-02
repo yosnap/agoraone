@@ -40,6 +40,7 @@ class SettingsIn(BaseModel):
     bots: BotsIn | None = None
     serverBot: str | None = Field(default=None, max_length=64)
     skipQuiet: StrictBool | None = None
+    telegram: StrictBool | None = None
 
 
 def central_alerts_router(settings: Settings) -> APIRouter:

@@ -218,6 +218,9 @@ class Connector:
     adapter: Adapter
 
 
+from . import telegram_adapter  # noqa: E402 - needs ConnectorError and _state, defined above
+
+
 def _central_saved(connection: sqlite3.Connection, connected: bool) -> None:
     modules.apply(connection)  # a first connection turns on the modules that follow Central
     if connected:
@@ -245,6 +248,8 @@ REGISTRY: dict[str, Connector] = {c.id: c for c in (
               "local_file", (), (), None, (), LocalAdapter("costguard")),
     Connector("cerebro-mcp", "MCP del cerebro", "Las herramientas del cerebro para cualquier perfil de Hermes, en solo lectura.",
               "guide", (), (), None, (), GuideAdapter()),
+    Connector("telegram", "Telegram", "Avisos de las alertas críticas de Central en un bot de Telegram tuyo, con botones para aprobar o descartar.",
+              "guide", ("telegram",), (), None, (), telegram_adapter.TelegramAdapter()),
 )}
 
 
