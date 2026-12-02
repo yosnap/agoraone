@@ -9,6 +9,7 @@
 - No modificar ni actualizar ~/.hermes/hermes-agent.
 - Credenciales solo en backend. Escuchar únicamente en loopback, con la excepción de «Subir desde el móvil» (decisión del usuario, 14/11/2026: 10 minutos, enlace de un solo uso en QR, solo un recibo, se cierra al subirlo o al caducar). Validar permisos en cada ejecución. Toda la API exige la cookie de acceso que se obtiene con el token de `.agora/access-token` (nunca imprimirlo ni subirlo); las verificaciones de navegador entran con `appUrl()` de scripts/verify-targets.mjs. Ninguna página puede incrustarse en marcos.
 - Personaje, agente lógico, perfil, bot y conversación son entidades diferentes.
+- La ciudad sale del catálogo detectado de Hermes; nunca agentes ficticios como si fueran perfiles reales. Leer SOUL o memoria no ejecuta nada. En los chats de perfil, toda herramienta que no sea de solo lectura exige confirmación en AgoraOne aunque el perfil no pida aprobaciones; nunca permisos permanentes. Luma sigue sin herramientas. AgoraOne no arranca complementos salvo Mi fábrica y agentring (ver decisiones).
 - Ningún movimiento 3D debe invocar modelos. Identificadores de recursos no son rutas físicas.
 - Marcar explícitamente lo conectado, lo pendiente y lo ilustrativo; nunca simular una respuesta real.
 - Documentación en docs/. Los planes y sus informes viven en un repositorio privado aparte (`../agoraone-plans`), enlazado aquí como `plans/` e ignorado por git: nunca se publican con este repositorio (decisión del usuario, 13/11/2026). Mantener contexto y siguiente paso al terminar.
