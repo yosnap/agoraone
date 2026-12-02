@@ -10,7 +10,7 @@ from typing import Protocol
 
 import httpx
 
-from . import tls, web_api
+from . import app_log, tls, web_api
 from .web_api import WebApiError
 
 ACCOUNT = "telegram-bot"
@@ -20,8 +20,7 @@ _MASK = re.compile(r"\d{6,12}:[A-Za-z0-9_-]{20,}")
 POLL_SECONDS = 25
 TIMEOUT = 10.0
 log = logging.getLogger("agora.telegram")
-for _name in ("httpx", "httpcore"):  # their INFO line carries the full URL, token included
-    logging.getLogger(_name).setLevel(logging.WARNING)
+app_log.quiet_http_loggers()  # their INFO line carries the full URL, token included
 
 
 class TelegramError(RuntimeError):
