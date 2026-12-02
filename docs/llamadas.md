@@ -182,7 +182,7 @@ de la voz llama.
 La voz la genera Gemini Live con la clave de Gemini del propio usuario: el coste de esas llamadas lo factura Google a su
 cuenta.
 
-## Alertas críticas de Central (fase 1: vigilante, encargo y aprobación en pantalla)
+## Alertas críticas de Central (fases 1 y 2: vigilante, aprobación en pantalla y aviso al móvil)
 
 Decisión del usuario del 02/12/2026. Con el módulo Central activo y la regla encendida en Ajustes › Llamadas › «Alertas críticas de Central» (todo apagado por defecto), el núcleo sondea `GET /api/v1/alertas` cada 5 minutos (mínimo 2) y solo actúa sobre las de nivel `critical`.
 
@@ -194,3 +194,16 @@ Decisión del usuario del 02/12/2026. Con el módulo Central activo y la regla e
 - Desde la pantalla, la aprobación va ligada a la huella del encargo que se veía: si cambió, no se envía y la tarjeta se recarga. Desde el móvil hace falta además la regla encendida. Si Orca falla antes de enviar (buzón caído, bot en pausa), la alerta vuelve a poder aprobarse; solo un envío que pudo salir queda «sin confirmar».
 - El registro de acciones guarda tipo, nombre y bot, nunca el texto de la alerta. «Saltar el horario de silencio» solo se guarda; lo usarán los canales de la fase siguiente.
 - Rutas: `GET/PUT /central/alerts-watch/settings`, `GET /central/alerts-watch`, `POST /central/alerts-watch/{key}/approve|dismiss`. Código: `central_alerts_watch.py`, `central_alerts_route.py`, `central_alerts_approve.py`.
+
+### Aviso al móvil y aprobación por código (fase 2)
+
+Con la regla «Alertas críticas de Central» encendida (mensaje o llamada) y el vigilante activo, el trabajo de Llamadas avisa una sola vez por alerta cuando esta queda lista (o como aviso sin destino).
+
+- Frase fija (`agentring_outbound.central_alert_notice`): «Alerta crítica en Central: caída de Web Uno. ¿Mando a <bot> el arreglo? Responde SÍ 482913 o NO 482913 (30 min).» Lleva tipo, nombre, bot y código; nunca el detalle de la alerta, IP, rutas, URL ni la clave de Central. Si el proyecto o su cliente es privado o «solo en este Mac», sale solo «Alerta crítica en Central.», sin código. Sin destino, avisa de abrir AgoraOne.
+- El código son 6 cifras, único entre las alertas pendientes. Solo se guarda su hash, ligado a la alerta y a la huella del encargo, y caduca a los 30 minutos. Un mensaje del móvil no indica a qué aviso responde, por eso el código es el vínculo.
+- `central_alerts_agentring.handle_replies` lee los eventos `message` ya guardados por el sondeo de Llamadas (la Bandeja los conserva) con su propia marca de lo leído. Solo valen «SÍ <código>» y «NO <código>» exactos (sin importar mayúsculas ni tildes); cualquier otro texto es dato y no hace nada. «SÍ» aprueba con el canal `agentring` (`central_alerts_approve.approve`: un envío, huella y privacidad comprobadas) y responde «Enviado a <bot>» o el motivo; «NO» descarta la alerta.
+- Un código erróneo o de otra alerta no envía nada. Tres códigos erróneos en una hora invalidan todos los códigos pendientes: hay que aprobar desde la pantalla.
+- Una llamada solo informa con una frase sin código; el código llega justo después en un mensaje.
+- Respeta el tope diario y el horario de silencio de Llamadas. Saltarse el silencio solo ocurre con el interruptor «Saltar el horario de silencio con alertas críticas» de Ajustes › Alertas de Central (apagado por defecto).
+- Todo pasa por `calls_transport`; solo `agentring_transport.py` nombra agentring. El registro (`calls_log` y de acciones) guarda regla, tipo y estado, nunca el texto ni el código.
+- Migración `0046_central_alert_phone.sql` (marca de aviso e intentos de envío). Código: `central_alerts_agentring.py`.

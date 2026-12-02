@@ -30,3 +30,15 @@ test('el selector de intervalo incluye el valor guardado aunque no sea de la lis
   const odd = minutesOptions(45).map(o => o.value);
   assert.ok(odd.includes('45') && odd.length === 6);
 });
+
+test('encender la regla de alertas críticas de Central envía solo esa regla y el modo', async () => {
+  const calls: { url: string; method: string; body: unknown }[] = [];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : null });
+    return new Response(JSON.stringify({ central_alerts: { on: true, mode: 'call' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+  const { putCallsSettings } = await import('../api/core');
+  await putCallsSettings({ central_alerts: { on: true, mode: 'call' } });
+  assert.equal(calls[0].method, 'PUT');
+  assert.deepEqual(calls[0].body, { central_alerts: { on: true, mode: 'call' } });
+});

@@ -4,7 +4,7 @@ import { ModernSelect } from '../ui/modern-select';
 import { Loading, LoadError } from '../ui/load-state';
 import { ActionButton } from '../ui/action-button';
 
-const RULE_NAMES: CallRuleName[] = ['meetings', 'commitments', 'orders', 'daily'];
+const RULE_NAMES: CallRuleName[] = ['meetings', 'commitments', 'orders', 'daily', 'central_alerts'];
 const modes = [{ value: 'message', label: 'Mandar un mensaje' }, { value: 'call', label: 'Llamar' }];
 const HOUR = /^([01]\d|2[0-3]):[0-5]\d$/;
 const STATUS: Record<string, string> = { sent: 'Enviado', busy: 'Llamada en curso', omitted: 'Omitido', failed: 'Falló', no_devices: 'Sin móvil' };
@@ -54,6 +54,7 @@ export function CallsSettingsCard() {
         onChange={event => void save({ [name]: { on: event.target.checked } }, event.target.checked ? 'Regla encendida.' : 'Regla apagada: no se avisará por ella.')}/> {state.labels[name] ?? name}</label>
       <ModernSelect value={state[name].mode} options={modes} disabled={busy} onChange={mode => void save({ [name]: { mode: mode as CallMode } }, 'Regla guardada.')}/>
     </li>)}</ul>
+    <small className="muted">«Alertas críticas de Central» avisa al móvil de cada alerta crítica con un código de seis cifras: respondiendo «SÍ código» se manda el arreglo al bot de Orca y con «NO código» se descarta. Una llamada solo avisa; el código llega después en un mensaje. Saltar el silencio con alertas críticas se elige en la tarjeta de Alertas de Central.</small>
     <form className="field-row" onSubmit={submit}>
       <label className="field">Hora del resumen del día<input value={form.hour} inputMode="numeric" onChange={event => setForm({ ...form, hour: event.target.value })} placeholder="08:30"/></label>
       <label className="field">Tope al día<input inputMode="numeric" value={form.cap} onChange={event => setForm({ ...form, cap: event.target.value })}/></label>
