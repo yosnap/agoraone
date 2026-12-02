@@ -181,3 +181,14 @@ de la voz llama.
 
 La voz la genera Gemini Live con la clave de Gemini del propio usuario: el coste de esas llamadas lo factura Google a su
 cuenta.
+
+## Alertas críticas de Central (fase 1: vigilante, encargo y aprobación en pantalla)
+
+Decisión del usuario del 02/12/2026. Con el módulo Central activo y la regla encendida en Ajustes › Llamadas › «Alertas críticas de Central» (todo apagado por defecto), el núcleo sondea `GET /api/v1/alertas` cada 5 minutos (mínimo 2) y solo actúa sobre las de nivel `critical`.
+
+- Por cada alerta nueva congela un encargo de arreglo con plantilla fija; el texto de la alerta va como dato delimitado y sin líneas con pinta de clave.
+- El destino sale del `href` de la alerta, leído solo en el núcleo: un proyecto va al repositorio registrado en Orca con el bot elegido por tipo (web, ssl, deps); un servidor, al bot de servidores. Sin destino, o sin bot válido en Orca, la tarjeta es solo aviso y no se puede enviar nada.
+- La tarjeta de la Bandeja muestra el encargo exacto y los botones «Aprobar y enviar a <bot>» y «Descartar». Nada se envía sin pulsar; un envío por aprobación.
+- Lo privado o «solo en este Mac» (según la confidencialidad de las notas del vault, porque Central no tiene campo de privacidad) no se prepara.
+- El registro de acciones guarda tipo, nombre y bot, nunca el texto de la alerta. «Saltar el horario de silencio» solo se guarda; lo usarán los canales de la fase siguiente.
+- Rutas: `GET/PUT /central/alerts-watch/settings`, `GET /central/alerts-watch`, `POST /central/alerts-watch/{key}/approve|dismiss`. Código: `central_alerts_watch.py`, `central_alerts_route.py`, `central_alerts_approve.py`.
