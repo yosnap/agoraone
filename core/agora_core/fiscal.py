@@ -216,15 +216,16 @@ def choose_system_folder(prompt: str, runner=None) -> str | None:
     return None
 
 
-def choose_with_finder(runner=None) -> str | None:
-    """Opens the system folder chooser and returns the chosen path (None if cancelled)."""
+def choose_with_finder(runner=None, prompt: str = "Elige la carpeta fiscal") -> str | None:
+    """Opens the system folder chooser and returns the chosen path (None if cancelled). `prompt` is always a fixed literal.
+    Only one chooser at a time in the whole app."""
     import subprocess
 
     if not _CHOOSING.acquire(blocking=False):
         raise FiscalError("Ya hay un selector de carpetas abierto.")
     try:
         # Below the server's wait for the core, so a slow choice never comes back as «core unavailable».
-        return choose_system_folder("Elige la carpeta fiscal", runner=runner)
+        return choose_system_folder(prompt, runner=runner)
     except (OSError, subprocess.TimeoutExpired):
         return None
     finally:

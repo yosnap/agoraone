@@ -103,7 +103,7 @@ def _texts(connection: sqlite3.Connection, row: sqlite3.Row) -> tuple[str, bool]
     project, client = (errand or {}).get("project"), (errand or {}).get("client")
     if routing._private(connection, name, project, client) or (row["reason"] or "").startswith("El proyecto o su cliente es privado"):
         return agentring_outbound.central_alert_notice(row["kind"], name, private=True), False
-    if row["state"] != "ready" or not errand:
+    if row["state"] != "ready" or not errand or not approval.asks_phone(errand):
         return agentring_outbound.central_alert_notice(row["kind"], name), False
     return f"{agentring_outbound.GENERIC_ALERT}. {approval.phone_phrase(row['kind'], name, errand)}", True
 
@@ -128,7 +128,7 @@ def notify(connection: sqlite3.Connection, transport, at: datetime | None = None
         return 0  # the alert waits for the end of the quiet hours
     chat = link(connection)["chat_id"]
     sent = 0
-    pending = connection.execute("SELECT * FROM central_alert_watch WHERE state IN ('ready', 'notice') AND closed_at IS NULL AND telegram_notified_at IS NULL ORDER BY first_seen_at").fetchall()
+    pending = connection.execute("SELECT * FROM central_alert_watch WHERE state IN ('ready', 'notice') AND closed_at IS NULL AND screen_only = 0 AND telegram_notified_at IS NULL ORDER BY first_seen_at").fetchall()
     for row in pending:
         if calls_log.sent_today(connection, at) >= int(chosen["cap"]):
             connection.execute("UPDATE central_alert_watch SET telegram_notified_at = ? WHERE key = ?", (now(), row["key"]))

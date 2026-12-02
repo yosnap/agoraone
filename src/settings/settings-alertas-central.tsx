@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { getAlertsWatchSettings, saveAlertsWatchSettings, LAUNCH_AGENTS, type AlertBotKind, type LaunchAgent, type AlertsWatchSettings, type AlertsWatchSettingsIn } from '../api/central-alerts';
 import { ModernSelect } from '../ui/modern-select';
+import { RepoFolders } from './repo-folders';
 import { Loading, LoadError } from '../ui/load-state';
 
 const KINDS: { kind: AlertBotKind; label: string }[] = [{ kind: 'web', label: 'Webs' }, { kind: 'ssl', label: 'Certificados SSL' }, { kind: 'deps', label: 'Dependencias' }];
@@ -47,5 +48,6 @@ export function CentralAlertsSettingsCard() {
     <p className="muted">Si una alerta de un proyecto no tiene bot pero su repositorio está en Orca, la Bandeja ofrece abrir un espacio nuevo con este agente. Solo al pulsar el botón, viendo el encargo exacto.</p>
     <label className="check"><input type="checkbox" checked={state.telegram} disabled={busy} onChange={event => void save({ telegram: event.target.checked })}/> Avisar también por Telegram (con botones Aprobar y Descartar; requiere el módulo Telegram y un chat emparejado)</label>
     <label className="check"><input type="checkbox" checked={state.skipQuiet} disabled={busy} onChange={event => void save({ skipQuiet: event.target.checked })}/> Saltar el horario de silencio con alertas críticas</label>
+    <RepoFolders/>
   </article>;
 }

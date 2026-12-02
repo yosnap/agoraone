@@ -10,7 +10,7 @@ import stat
 import subprocess
 import unicodedata
 
-from . import orca_launch, system_words
+from . import repo_folders
 from .github_issues import project_repo
 
 SUGGESTED = "docs/notas"
@@ -26,22 +26,14 @@ class RepoNoteError(ValueError):
 
 
 def local_root(connection: sqlite3.Connection, client: str, project: str, runner=subprocess.run) -> tuple[str, str]:
-    """(«owner/name», the real folder of its local copy) of a Central project whose repository is in Orca."""
+    """(«owner/name», the real folder of its local copy) of a Central project: the one chosen in Ajustes or, failing that, Orca's."""
     repo = project_repo(connection, client, project)
     if not repo:
         raise RepoNoteError("Ese proyecto no tiene repositorio de GitHub en Central.")
     try:
-        found = orca_launch.projects(runner).get(repo.casefold())
-        paths = orca_launch.repo_paths(runner) if found else {}
-    except orca_launch.OrcaError as error:
+        return repo, repo_folders.resolve(connection, repo, runner)
+    except repo_folders.FolderError as error:
         raise RepoNoteError(str(error)) from error
-    if not found:
-        raise RepoNoteError(f"El repositorio {repo} aún no está en Orca.")
-    for ident in found.get("repoIds") or []:
-        path = paths.get(ident)
-        if path and os.path.isdir(path) and os.path.exists(os.path.join(path, ".git")):
-            return repo, os.path.realpath(path)
-    raise RepoNoteError(f"No encuentro en {system_words.HERE} la copia local de {repo} que usa Orca.")
 
 
 def folders(root: str) -> list[str]:

@@ -74,7 +74,7 @@ def _texts(connection: sqlite3.Connection, row: sqlite3.Row) -> tuple[str, str |
     project, client = (errand or {}).get("project"), (errand or {}).get("client")
     if routing._private(connection, name, project, client) or (row["reason"] or "").startswith("El proyecto o su cliente es privado"):
         return agentring_outbound.central_alert_notice(row["kind"], name, private=True), None
-    if row["state"] != "ready" or not errand:
+    if row["state"] != "ready" or not errand or not approval.asks_phone(errand):
         return agentring_outbound.central_alert_notice(row["kind"], name), None
     bot = routing.safe_name(approval.target_name(errand), "el bot")
     question = approval.launch_phrase(row["kind"], errand.get("project") or name, errand.get("agent")) if approval.is_launch(errand) else None
@@ -99,7 +99,7 @@ def notify(connection: sqlite3.Connection, transport: calls_transport.Transport,
     if alerts.quiet(at, chosen) and not watch.settings(connection)["skipQuiet"]:
         return 0  # the alert waits for the end of the quiet hours
     sent = 0
-    pending = connection.execute("SELECT * FROM central_alert_watch WHERE state IN ('ready', 'notice') AND closed_at IS NULL AND phone_notified_at IS NULL ORDER BY first_seen_at").fetchall()
+    pending = connection.execute("SELECT * FROM central_alert_watch WHERE state IN ('ready', 'notice') AND closed_at IS NULL AND screen_only = 0 AND phone_notified_at IS NULL ORDER BY first_seen_at").fetchall()
     for row in pending:
         if calls_log.sent_today(connection, at) >= int(chosen["cap"]):
             _skip(connection, row["key"], row["kind"], "tope diario")

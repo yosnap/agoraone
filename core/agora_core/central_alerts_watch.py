@@ -96,7 +96,8 @@ def poll(connection: sqlite3.Connection, secrets, runner=subprocess.run) -> int:
     alerts = [a for a in central_views._rows(data, "alerts") if a.get("level") == "critical" and isinstance(a.get("key"), str) and KEY.fullmatch(a["key"])
               and isinstance(a.get("kind"), str) and len(a["kind"]) <= MAX_KIND]
     listed = {a["key"] for a in alerts}
-    known = {r["key"]: r for r in connection.execute("SELECT key, closed_at FROM central_alert_watch")}
+    every = {a["key"] for a in central_views._rows(data, "alerts") if isinstance(a.get("key"), str)}  # an assigned notice lives while Central lists it
+    known = {r["key"]: r for r in connection.execute("SELECT key, closed_at, screen_only FROM central_alert_watch")}
     fresh = 0
     for alert in alerts:
         if alert["key"] in known and known[alert["key"]]["closed_at"] is None:
@@ -107,7 +108,7 @@ def poll(connection: sqlite3.Connection, secrets, runner=subprocess.run) -> int:
         except Exception as error:  # noqa: BLE001 - one bad alert never stops the cycle; nothing of its text is logged
             print(f"AgoraOne núcleo: una alerta de Central no se pudo preparar ({type(error).__name__})", file=sys.stderr)
     for key, row in known.items():
-        if key not in listed and row["closed_at"] is None:
+        if key not in (every if row["screen_only"] else listed) and row["closed_at"] is None:
             with transaction(connection):
                 connection.execute("UPDATE central_alert_watch SET closed_at = ?, token_hash = NULL, token_expires_at = NULL, telegram_token_hash = NULL, telegram_token_expires_at = NULL, "
                                    "state = CASE WHEN state IN ('ready', 'notice', 'failed') THEN 'closed' ELSE state END WHERE key = ?", (now(), key))
