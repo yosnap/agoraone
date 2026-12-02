@@ -16,8 +16,8 @@ REASON_LIMIT = 200
 ORCA_FAILED = "No se pudo preparar el encargo: Orca no respondió."
 
 
-def notice(reason: str) -> dict:
-    return {"mode": "notice", "reason": reason}
+def notice(reason: str, private: bool = False) -> dict:
+    return {"mode": "notice", "reason": reason, **({"private": True} if private else {})}
 
 
 def _private(connection: sqlite3.Connection, *names: str) -> bool:
@@ -76,7 +76,7 @@ def route(connection: sqlite3.Connection, target: central_api.Connection, alert:
         client = client.get("name") if isinstance(client, dict) else client
         client = client if isinstance(client, str) else ""
         if _private(connection, name, client):
-            return notice("El proyecto o su cliente es privado o solo en este Mac.")
+            return notice("El proyecto o su cliente es privado o solo en este Mac.", private=True)
         repo = central.github_repo(record.get("repoUrl")) if isinstance(record, dict) and isinstance(record.get("repoUrl"), str) else None
         if not repo:
             return notice("El proyecto no tiene un repositorio de GitHub en Central.")

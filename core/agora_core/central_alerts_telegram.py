@@ -171,17 +171,18 @@ def notify_resolved(connection: sqlite3.Connection, transport, at: datetime | No
         return 0
     chat, sent = link(connection)["chat_id"], 0
     for row in resolved.due(connection, "telegram"):
-        if resolved.over_cap(connection, chosen, at, RULE, row["key"], row["kind"], "resuelta-telegram"):
+        if resolved.over_cap(connection, chosen, at, row["key"], row["kind"], "resuelta-telegram"):
             continue
-        resolved.mark(connection, row["key"], "telegram")  # once, even if the send fails: it is only an informative notice
         try:
             transport.send_message(chat, resolved.text(connection, row), None)
-            calls_log.record(connection, RULE, "message", "sent")
-            _step(connection, "resuelta-telegram", row["kind"])
-            sent += 1
         except Exception as error:  # noqa: BLE001 - nothing but the type is kept
-            calls_log.record(connection, RULE, "message", "failed", telegram_transport.scrub(type(error).__name__)[:100])
-            _step(connection, "resuelta-telegram-fallida", row["kind"], "failed")
+            calls_log.record(connection, resolved.RULE, "message", "failed", telegram_transport.scrub(type(error).__name__)[:100])
+            resolved.retry(connection, row, "telegram", "resuelta-telegram")
+            continue
+        resolved.mark(connection, row["key"], "telegram")
+        calls_log.record(connection, resolved.RULE, "message", "sent")
+        _step(connection, "resuelta-telegram", row["kind"])
+        sent += 1
     return sent
 
 
@@ -327,7 +328,10 @@ def run(own, connect, make_transport, secrets_store=None) -> None:
                 transport = make_transport() if _listening(connection) else None
                 if transport is not None:
                     notify(connection, transport)
-                    notify_resolved(connection, transport)
+                    try:
+                        notify_resolved(connection, transport)
+                    except Exception as error:  # noqa: BLE001 - an informative notice never stops the polling; only the type is kept
+                        log.warning("telegram: aviso de resuelta fallido (%s)", type(error).__name__)
                     poll(connection, transport, POLL_SECONDS, secrets_store=secrets_store)
                     wait = 1
             finally:

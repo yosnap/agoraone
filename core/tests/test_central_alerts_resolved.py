@@ -155,14 +155,15 @@ def test_the_daily_cap_leaves_it_out_and_in_the_log(database, monkeypatch):
     assert world.resolved() == (0, 0), "an omitted notice is not retried"
 
 
-def test_a_failed_send_is_not_repeated(database, monkeypatch):
+def test_a_failed_send_is_retried_and_then_goes_out(database, monkeypatch):
     from test_central_alerts_telegram import Broken
 
     world = World(database, monkeypatch)
     world.announce()
     world.close(2)
-    world.telegram = Broken()
-    assert bot.notify_resolved(database, world.telegram, DAY) == 0
+    assert bot.notify_resolved(database, Broken(), DAY) == 0
+    assert database.execute("SELECT resolved_telegram_at, resolved_telegram_tries FROM central_alert_watch").fetchone()[:] == (None, 1)
+    assert bot.notify_resolved(database, Fake(), DAY) == 1
     assert bot.notify_resolved(database, Fake(), DAY) == 0
 
 

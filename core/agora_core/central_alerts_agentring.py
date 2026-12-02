@@ -140,13 +140,17 @@ def notify_resolved(connection: sqlite3.Connection, transport: calls_transport.T
         return 0
     sent = 0
     for row in resolved.due(connection, "phone"):
-        if resolved.over_cap(connection, chosen, at, RULE, row["key"], row["kind"], "resuelta-movil"):
+        if resolved.over_cap(connection, chosen, at, row["key"], row["kind"], "resuelta-movil"):
             continue
-        resolved.mark(connection, row["key"], "phone")  # once, even if the send fails: it is only an informative notice
-        if calls_rules.deliver(connection, transport, RULE, "message", resolved.text(connection, row), "") == "sent":
-            approval.log(connection, "resuelta-movil", row["kind"])
-            sent += 1
-        connection.commit()
+        status = calls_rules.deliver(connection, transport, resolved.RULE, "message", resolved.text(connection, row), "")
+        if status in ("sent", "omitted"):  # omitted by the filter: said once, never retried
+            resolved.mark(connection, row["key"], "phone")
+            if status == "sent":
+                approval.log(connection, "resuelta-movil", row["kind"])
+                sent += 1
+            connection.commit()
+        elif status != "off":  # busy or failed: next pass, up to MAX_TRIES (the module off only waits)
+            resolved.retry(connection, row, "phone", "resuelta-movil")
     return sent
 
 
