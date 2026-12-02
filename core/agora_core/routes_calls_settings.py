@@ -42,6 +42,7 @@ class SettingsIn(BaseModel):
     commitments: RuleIn | None = None
     orders: RuleIn | None = None
     daily: RuleIn | None = None
+    central_alerts: RuleIn | None = None
     cap: int | None = Field(default=None, ge=1, le=50)
     quietFrom: str | None = None
     quietTo: str | None = None

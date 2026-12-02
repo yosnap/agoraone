@@ -39,3 +39,19 @@ def check(text: str, reason: str = "", level: str = "normal") -> Outcome:
     if len(body) > TEXT_LIMIT:
         return Outcome(False, motive="texto demasiado largo")
     return Outcome(True, body, why)
+
+
+KIND_WORDS = {"web": "caída de", "ssl": "certificado de", "deps": "dependencias de", "server": "servidor", "patches": "parches de"}
+GENERIC_ALERT = "Alerta crítica en Central"
+CODE_MINUTES = 30
+
+
+def central_alert_notice(kind: str, name: str, bot: str | None = None, code: str | None = None, private: bool = False) -> str:
+    """The fixed phrase of a critical alert of Central: type, name, bot and code, never its detail, an address or a path.
+    A private alert says only that there is one; without a destination it asks to open AgoraOne."""
+    if private:
+        return GENERIC_ALERT + "."
+    head = f"{GENERIC_ALERT}: {KIND_WORDS.get(kind, 'alerta de')} {name}."
+    if bot and code:
+        return f"{head} ¿Mando a {bot} el arreglo? Responde SÍ {code} o NO {code} ({CODE_MINUTES} min)."
+    return f"{head} Abre AgoraOne para verla."
