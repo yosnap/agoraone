@@ -119,7 +119,7 @@ def test_vscode_opens_the_folder_with_an_argument_list_and_copies_the_errand(dat
     shown = assigning.assign(database, object(), "ssl-soon-x", "vscode", orca)
     (tmp_path / ".git").mkdir()
     monkeypatch.setattr(local, "code_binary", lambda: "/usr/bin/code")
-    monkeypatch.setattr(local, "_folder", lambda errand, runner: ("ejemplo/web", str(tmp_path)))
+    monkeypatch.setattr(local, "_folder", lambda connection, errand, runner: ("ejemplo/web", str(tmp_path)))
     monkeypatch.setattr(local, "_copy", lambda text, runner: True)
     calls = []
 
@@ -164,7 +164,7 @@ def test_vscode_failing_to_open_leaves_the_alert_ready(database, monkeypatch, tm
     orca = start(database, monkeypatch)
     shown = assigning.assign(database, object(), "ssl-soon-x", "vscode", orca)
     monkeypatch.setattr(local, "code_binary", lambda: "/usr/bin/code")
-    monkeypatch.setattr(local, "_folder", lambda errand, runner: ("ejemplo/web", str(tmp_path)))
+    monkeypatch.setattr(local, "_folder", lambda connection, errand, runner: ("ejemplo/web", str(tmp_path)))
     monkeypatch.setattr(local, "_copy", lambda text, runner: True)
     with pytest.raises(approval.ApprovalError, match="error"):
         approval.approve(database, "ssl-soon-x", None, "screen", lambda argv, **k: subprocess.CompletedProcess(argv, 1, "", "boom"), seen=shown["fingerprint"])

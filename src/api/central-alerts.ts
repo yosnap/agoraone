@@ -59,3 +59,14 @@ export type TelegramCode = { code: string; expiresAt: string; minutes: number };
 export const getTelegramPairing = () => core<TelegramPairing>('/telegram/pairing');
 export const newTelegramCode = () => core<TelegramCode>('/telegram/pairing/code', {});
 export const forgetTelegramPairing = () => core<TelegramPairing>('/telegram/pairing', undefined, 'DELETE');
+
+// Carpeta local de cada repositorio de los proyectos (Ajustes › Alertas de Central) y visibilidad del repositorio de una issue.
+export type RepoFolder = { repo: string; projects: string[]; path: string | null };
+export type IssueVisibility = { repo: string; visibility: 'public' | 'private' | 'internal' | null };
+export const getRepoFolders = () => core<{ repos: RepoFolder[] }>('/central/alerts-watch/repo-folders');
+export const chooseRepoFolder = (repo: string) => core<{ repos: RepoFolder[]; chosen: boolean }>('/central/alerts-watch/repo-folders/choose', { repo });
+export const removeRepoFolder = (repo: string) => core<{ repos: RepoFolder[] }>('/central/alerts-watch/repo-folders/remove', { repo });
+export const getIssueVisibility = (key: string) => core<IssueVisibility>(`/central/alerts-watch/${encodeURIComponent(key)}/issue-visibility`);
+/** What to say before «Crear la issue»: a public repository is shown to everyone; an unknown one could not be checked; private says nothing. */
+export const visibilityWarning = (visibility: IssueVisibility['visibility'] | undefined) => visibility === 'public' ? 'Este repositorio es público: la issue la verá cualquiera.'
+  : visibility === undefined || visibility === null ? 'No se ha podido comprobar si el repositorio es público: revisa el texto antes de crear la issue.' : '';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assignOptions, canAssign, approveLabel, approveNote, canApprove, settledText, isNoticeOnly, type WatchedAlert } from '../api/central-alerts';
+import { assignOptions, canAssign, approveLabel, approveNote, canApprove, settledText, isNoticeOnly, visibilityWarning, type WatchedAlert } from '../api/central-alerts';
 
 const base = { key: 'abc', kind: 'web', name: 'Web caída', state: 'pending', reason: null, since: '2026-12-02T08:00:00Z' };
 const withErrand = { ...base, errand: { bot: 'Webs', project: 'Acme', repo: 'acme/web', subject: 'Arreglar', body: 'texto' } } as WatchedAlert;
@@ -57,4 +57,12 @@ test('«Asignar a…» ofrece bots, agentes nuevos, issue y VS Code, y no se asi
   assert.deepEqual(values, ['bot:b1', 'agent:claude', 'agent:codex', 'issue', 'vscode']);
   assert.equal(canAssign(issue), true);
   assert.equal(canAssign({ ...issue, state: 'sent' }), false);
+});
+
+test('el aviso de la issue distingue público, no comprobado y privado', () => {
+  assert.equal(visibilityWarning('public'), 'Este repositorio es público: la issue la verá cualquiera.');
+  assert.match(visibilityWarning(null), /No se ha podido comprobar/);
+  assert.match(visibilityWarning(undefined), /No se ha podido comprobar/);
+  assert.equal(visibilityWarning('private'), '');
+  assert.equal(visibilityWarning('internal'), '');
 });

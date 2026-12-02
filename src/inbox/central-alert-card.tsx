@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { approveAlert, dismissAlert, getWatchedAlerts, isNoticeOnly, canApprove, settledText, canAssign, approveLabel, approveNote, approvedNote, type WatchedAlert } from '../api/central-alerts';
 import { LoadError } from '../ui/load-state';
 import { AssignAlert } from './assign-alert';
+import { IssueVisibilityNotice } from './issue-visibility-notice';
 
 /** A critical alert from Central: the exact errand that would go to the Orca bot (text as data) and the two buttons. */
 export function CentralAlertCard({ alert, busy, onApprove, onDismiss, onFrozen, onError }: { alert: WatchedAlert; busy: boolean; onApprove: () => void; onDismiss: () => void;
@@ -15,6 +16,7 @@ export function CentralAlertCard({ alert, busy, onApprove, onDismiss, onFrozen, 
         <p><strong>{alert.errand!.subject}</strong></p>
         <pre className="errand-text">{alert.errand!.body}</pre>
         <p className="muted">{approveNote(alert)}</p>
+        {alert.errand!.mode === 'issue' && canApprove(alert) && <IssueVisibilityNotice alertKey={alert.key}/>}
       </>}
     <div className="inbox-actions">
       {onFrozen && onError && canAssign(alert) && <AssignAlert alertKey={alert.key} busy={busy} onFrozen={onFrozen} onError={onError}/>}
