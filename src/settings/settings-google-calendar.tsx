@@ -3,8 +3,29 @@ import {
   connectGoogleCalendar, forgetGoogleCalendar, getGoogleCalendarAccounts, getGoogleCalendarFlow,
   type GoogleCalendarAccount, type GoogleCalendarFlow,
 } from '../api/calendar-google';
+import { ActionButton } from '../ui/action-button';
 import { LoadError } from '../ui/load-state';
 import { keystoreLabel } from '../ui/platform';
+
+export function GoogleCalendarAccountRow({ account, confirming, busy, onReconnect, onAsk, onConfirm, onCancel }: {
+  account: GoogleCalendarAccount; confirming: boolean; busy: boolean;
+  onReconnect: () => void; onAsk: () => void; onConfirm: () => void; onCancel: () => void;
+}) {
+  return <li className="install-row">
+    <span>{account.label}<small className="muted"> · {account.state === 'connected' ? 'Conectada'
+      : account.state === 'reconnect' ? 'Vuelve a conectar' : 'Almacén de credenciales no disponible'}</small></span>
+    {confirming ? <span className="field-row" role="group" aria-label={`Confirmar olvidar ${account.label}`}>
+      <small>¿Olvidar «{account.label}»? Sus eventos se conservan en Google Calendar.</small>
+      <span className="actions">
+        <ActionButton icon="trash" label="Olvidar cuenta" tone="danger" disabled={busy} onClick={onConfirm}/>
+        <ActionButton icon="close" label="Cancelar" disabled={busy} onClick={onCancel}/>
+      </span>
+    </span> : <span className="actions">
+      <button type="button" className="button" disabled={busy} onClick={onReconnect}>Volver a conectar</button>
+      <ActionButton icon="trash" label="Olvidar" tone="danger" disabled={busy} onClick={onAsk}/>
+    </span>}
+  </li>;
+}
 
 export function GoogleCalendarSettings({ onChanged }: { onChanged: () => void }) {
   const [accounts, setAccounts] = useState<GoogleCalendarAccount[]>([]);
@@ -72,19 +93,10 @@ export function GoogleCalendarSettings({ onChanged }: { onChanged: () => void })
   return <section aria-labelledby="google-calendars-title">
     <h3 id="google-calendars-title">Google Calendar</h3>
     <p>Conecta las cuentas que quieras consultar en la Agenda. El permiso se guarda en {keystoreLabel}.</p>
-    {accounts.length > 0 && <ul className="calendar-settings">{accounts.map(account => <li key={account.id}>
-      <span className="calendar-name">{account.label}<small className="muted"> · {account.state === 'connected' ? 'Conectada'
-        : account.state === 'reconnect' ? 'Vuelve a conectar' : 'Almacén de credenciales no disponible'}</small></span>
-      <button type="button" className="button" disabled={busy || Boolean(waiting)} onClick={() => {
+    {accounts.length > 0 && <ul className="install-list">{accounts.map(account => <GoogleCalendarAccountRow key={account.id}
+      account={account} confirming={forget === account.id} busy={busy || Boolean(waiting)} onReconnect={() => {
         setError(''); setFlow(null); setForm({ accountId: account.id, label: account.label, clientId: account.clientId });
-      }}>Volver a conectar</button>
-      <button type="button" className="button" disabled={busy || Boolean(waiting)} onClick={() => setForget(account.id)}>Olvidar</button>
-      {forget === account.id && <div className="field-row">
-        <p>¿Olvidar «{account.label}»? Sus eventos se conservan en Google Calendar.</p>
-        <button type="button" className="button" disabled={busy} onClick={() => void disconnect(account.id)}>Olvidar cuenta</button>
-        <button type="button" className="button" disabled={busy} onClick={() => setForget(null)}>Cancelar</button>
-      </div>}
-    </li>)}</ul>}
+      }} onAsk={() => setForget(account.id)} onConfirm={() => void disconnect(account.id)} onCancel={() => setForget(null)}/>)}</ul>}
     {!form && <button type="button" className="button" disabled={busy || Boolean(waiting)} onClick={() => {
       setError(''); setFlow(null); setForm({ label: '', clientId: '' });
     }}>Añadir cuenta de Google</button>}
