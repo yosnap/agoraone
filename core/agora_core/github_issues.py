@@ -8,6 +8,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import time
 
 TITLE_CHARS = 200
 BODY_CHARS = 20000
@@ -95,6 +96,24 @@ def visibility(repo: str, runner=subprocess.run) -> str | None:
         return None
     value = (done.stdout or "").strip().lower()
     return value if done.returncode == 0 and value in ("public", "private", "internal") else None
+
+
+VISIBILITY_TTL = 600
+_visibility_cache: dict[str, tuple[float, str]] = {}
+
+
+def cached_visibility(repo: str, runner=subprocess.run) -> str | None:
+    """`visibility` kept in memory for ten minutes per repository, so a list of cards does not run `gh` once per card.
+    An unknown answer (None) is never kept."""
+    key = repo.casefold()
+    now = time.monotonic()
+    hit = _visibility_cache.get(key)
+    if hit and now - hit[0] < VISIBILITY_TTL:
+        return hit[1]
+    value = visibility(repo, runner)
+    if value:
+        _visibility_cache[key] = (now, value)
+    return value
 
 
 def create(issue: dict, runner=subprocess.run) -> str:

@@ -113,6 +113,8 @@ def central_alerts_router(settings: Settings, secrets=None) -> APIRouter:
     async def choose_repo_folder(body: RepoIn):
         """The Mac's chooser for the local copy of one repository of the Central projects; saved only after it is validated."""
         def choose(connection):
+            if not github_issues.REPO.fullmatch(body.repo):
+                return JSONResponse({"error": "Repositorio no válido."}, status_code=400)
             if body.repo.casefold() not in {r.casefold() for r in github_issues.repos(connection).values()}:
                 return JSONResponse({"error": "Ese repositorio no es de ningún proyecto de Central."}, status_code=404)
             try:
@@ -145,7 +147,7 @@ def central_alerts_router(settings: Settings, secrets=None) -> APIRouter:
                 errand = None
             if not isinstance(errand, dict) or errand.get("mode") != "issue" or not isinstance(errand.get("repo"), str):
                 return JSONResponse({"error": "Esta alerta no va a crear una issue."}, status_code=404)
-            return {"repo": errand["repo"], "visibility": github_issues.visibility(errand["repo"])}
+            return {"repo": errand["repo"], "visibility": github_issues.cached_visibility(errand["repo"])}
         return await db(look)
 
     @router.get("/central/alerts-watch")

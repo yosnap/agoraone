@@ -113,6 +113,25 @@ def test_the_folder_is_checked_again_each_time_it_is_used(database, tmp_path, mo
         repo_folders.resolve(database, "ejemplo/web")
 
 
+def test_a_remote_changed_after_saving_stops_the_folder_from_being_used(database, tmp_path, monkeypatch):
+    chosen = make_repo(tmp_path / "elegida", "https://github.com/ejemplo/web.git")
+    repo_folders.save(database, "ejemplo/web", str(chosen))
+    no_orca(monkeypatch)
+    subprocess.run(["git", "-C", str(chosen), "remote", "set-url", "origin", "https://github.com/ejemplo/otra.git"], check=True)
+    with pytest.raises(repo_folders.FolderError, match="elígela de nuevo"):
+        repo_folders.resolve(database, "ejemplo/web")
+    from_orca = make_repo(tmp_path / "orca", "https://github.com/ejemplo/web.git")
+    orca_with(monkeypatch, from_orca)
+    assert repo_folders.resolve(database, "ejemplo/web") == str(from_orca.resolve())
+
+
+def test_orca_folder_with_a_different_remote_is_not_used(database, tmp_path, monkeypatch):
+    from_orca = make_repo(tmp_path / "orca", "https://github.com/ejemplo/otra.git")
+    orca_with(monkeypatch, from_orca)
+    with pytest.raises(repo_folders.FolderError, match="Ajustes"):
+        repo_folders.resolve(database, "ejemplo/web")
+
+
 def test_without_setting_or_orca_the_error_says_to_choose_it_in_ajustes(database, monkeypatch):
     no_orca(monkeypatch)
     with pytest.raises(repo_folders.FolderError, match="Ajustes"):
@@ -174,6 +193,35 @@ def client(tmp_path):
 
 
 HEADERS = {SECRET_HEADER: TOKEN}
+
+
+@pytest.fixture(autouse=True)
+def fresh_visibility():
+    github_issues._visibility_cache.clear()
+
+
+def test_the_visibility_is_cached_per_repository_and_unknown_is_not(client, monkeypatch):
+    found, connection = client
+    orca = prepare(connection, monkeypatch, Central([alert()]), bots={})
+    watch.poll(connection, None, orca)
+    assigning.assign(connection, object(), "web-down-x", "issue", orca)
+    connection.commit()
+    answers = iter([None, "public", "private"])
+    asked = []
+    monkeypatch.setattr(github_issues, "visibility", lambda repo, runner=None: asked.append(repo) or next(answers))
+    url = "/central/alerts-watch/web-down-x/issue-visibility"
+    seen = [found.get(url, headers=HEADERS).json()["visibility"] for _ in range(3)]
+    assert seen == [None, "public", "public"] and len(asked) == 2
+
+
+def test_choosing_a_folder_for_an_invalid_repository_name_is_a_400(client, monkeypatch):
+    from agora_core import modules
+
+    found, _ = client
+    monkeypatch.setattr(modules, "state", lambda c: {"central": True, "crmdev": False})
+    monkeypatch.setattr(fiscal, "choose_with_finder", lambda **kwargs: pytest.fail("no se abre el selector"))
+    response = found.post("/central/alerts-watch/repo-folders/choose", headers=HEADERS, json={"repo": 'a/b" & do shell script "x'})
+    assert response.status_code == 400
 
 
 @pytest.mark.parametrize("seen, expected", [("public", "public"), ("private", "private"), ("internal", "internal"), (None, None)])

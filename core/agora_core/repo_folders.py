@@ -65,12 +65,8 @@ def _repository(path: str) -> str:
     return real
 
 
-def validate(repo: str, path: str, runner=subprocess.run) -> str:
-    """The real path of `path` once it is proven to be the local copy of `repo`: absolute, existing, with `.git` and with
-    `origin` pointing at that repository (https or ssh). `git` runs without a shell and with a list of arguments."""
-    if not REPO.fullmatch(repo or ""):
-        raise FolderError("Repositorio no válido.")
-    real = _repository(path)
+def _check_origin(repo: str, real: str, runner) -> None:
+    """`origin` of the repository at `real` must be `repo`. `git` runs without a shell, with a list of arguments and a timeout."""
     try:
         done = runner(["git", "-C", real, "config", "--get", "remote.origin.url"], encoding="utf-8", capture_output=True, timeout=15, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
@@ -80,6 +76,15 @@ def validate(repo: str, path: str, runner=subprocess.run) -> str:
         raise FolderError("La carpeta no tiene un remoto «origin»: no puedo saber de qué repositorio es.")
     if (_origin(remote) or "").casefold() != repo.casefold():
         raise FolderError(f"El remoto «origin» de esa carpeta no es {repo}.")
+
+
+def validate(repo: str, path: str, runner=subprocess.run) -> str:
+    """The real path of `path` once it is proven to be the local copy of `repo`: absolute, existing, with `.git` and with
+    `origin` pointing at that repository (https or ssh)."""
+    if not REPO.fullmatch(repo or ""):
+        raise FolderError("Repositorio no válido.")
+    real = _repository(path)
+    _check_origin(repo, real, runner)
     return real
 
 
@@ -95,29 +100,30 @@ def remove(connection: sqlite3.Connection, repo: str) -> None:
         _store(connection, folders)
 
 
-def _from_orca(repo: str, runner) -> str | None:
+def _from_orca(repo: str, runner, git) -> str | None:
     found = orca_launch.projects(runner).get(_key(repo))
     paths = orca_launch.repo_paths(runner) if found else {}
     for ident in (found or {}).get("repoIds") or []:
         try:
-            return _repository(paths.get(ident) or "")
+            return validate(repo, paths.get(ident) or "", git)
         except FolderError:
             continue
     return None
 
 
-def resolve(connection: sqlite3.Connection, repo: str, runner=subprocess.run) -> str:
+def resolve(connection: sqlite3.Connection, repo: str, runner=subprocess.run, git=subprocess.run) -> str:
     """The real folder of the local copy of `repo`: the one chosen in Ajustes first, Orca's as a fallback. The folder is checked
-    again here (it exists and has `.git`). FolderError says what to do when there is none."""
+    again here, whichever of the two it comes from (it exists, has `.git` and its `origin` is still `repo`); one that no longer
+    matches is not used (`runner` talks to Orca, `git` checks the remote). FolderError says what to do when there is none."""
     chosen = saved(connection).get(_key(repo))
     stale = False
     if chosen:
         try:
-            return _repository(chosen)
+            return validate(repo, chosen, git)
         except FolderError:
             stale = True
     try:
-        found = _from_orca(repo, runner)
+        found = _from_orca(repo, runner, git)
     except orca_launch.OrcaError as error:
         found, problem = None, str(error)
     else:
