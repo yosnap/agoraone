@@ -447,12 +447,12 @@ export const removeManual = (folderId: number, path: string) => core<{ ok: true 
 export const getFiscalReading = () => core<{ withClaude: boolean }>('/fiscal/reading');
 export const putFiscalReading = (withClaude: boolean) => core<{ withClaude: boolean }>('/fiscal/reading', { withClaude }, 'PUT');
 
-/** The macOS calendars (EventKit): permission, each calendar's scope and confidentiality, the agenda and
+/** Calendar sources: permission, each calendar's scope and confidentiality, the agenda and
  * events or reminders created only after the user confirms them. */
 export type CalendarAccess = 'granted' | 'denied' | 'undetermined' | 'restricted' | 'write_only' | 'unavailable';
-export type CalendarStatus = { events: CalendarAccess; reminders: CalendarAccess };
+export type CalendarStatus = { events: CalendarAccess; reminders: CalendarAccess; nativeEvents?: CalendarAccess; googleAccounts?: number };
 export type CalendarInfo = { id: string; title: string; kind: 'event' | 'reminder'; account: string; writable: boolean;
-  scopeId: number | null; confidentiality: Level; hidden: boolean };
+  scopeId: number | null; confidentiality: Level; hidden: boolean; source?: 'native' | 'google' };
 /** Where an item comes from, for the screen: its calendar, the account that holds it and the scope it was given. */
 export type CalendarOrigin = { calendar?: string | null; account?: string | null; scope?: { name: string; color: string | null } | null };
 export type CalendarEvent = { id: string; calendarId: string; title: string; start: string; end: string; allDay: boolean; location: string | null } & CalendarOrigin;
