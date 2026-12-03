@@ -265,6 +265,22 @@ Conector `agentring` (web API: URL del relé y clave `ak_…`, solo en el Llaver
 defecto. La tarjeta enseña el estado del relé tras «Probar», el del proceso `agentring mcp` que arranca el núcleo y «Conectar
 con Hermes» (vista previa, confirmación y copia previa). Detalle y garantías en `docs/llamadas.md`.
 
+## Telegram (alertas críticas de Central)
+
+Conector `telegram` (tarjeta con su propio panel, sin URL) con el módulo `telegram`, apagado por defecto. El bot es del usuario: el token de
+@BotFather vive solo en el Llavero y nunca vuelve a la pantalla ni a los registros. El núcleo sondea `getUpdates` (con el desplazamiento
+guardado) solo con el módulo encendido y un token guardado, sin webhooks ni puertos; solo `telegram_transport.py` conoce la API y solo
+habla con `https://api.telegram.org`.
+
+- **Emparejar**: «Generar código» muestra una vez un código de un solo uso que caduca en unos 10 minutos. El usuario se lo envía al bot y el núcleo
+  guarda el `chat.id` y el `from.id`; lo que llegue de otro chat o usuario se ignora y se registra sin su texto. Demasiados códigos erróneos lo
+  invalidan. «Olvidar el chat» y «Olvidar» (que además borra el token) deshacen el emparejado.
+- **Aviso**: por cada alerta crítica y canal, un mensaje con los botones «Aprobar» y «Descartar» y la frase fija (tipo, nombre y bot; nunca IP,
+  rutas, URL ni claves). Una alerta privada o sin destino lleva un aviso genérico sin botones. Respeta el tope diario, el horario de silencio y su
+  interruptor aparte, con reintentos acotados. Se activa con la casilla «Avisar también por Telegram» de Ajustes › Alertas de Central.
+- **Botones**: «Aprobar» envía el encargo con el mismo token de un solo uso (30 minutos) que el aviso por agentring; «Descartar» lo cierra. Un
+  doble pulso, un token caducado o el de otra alerta no envían nada. Después el mensaje se edita y pierde los botones.
+
 ## Añadir un conector
 
 Pasos para un conector nuevo de web API (por ejemplo, uno de SEO). No hace falta tocar la pantalla de Conectores:

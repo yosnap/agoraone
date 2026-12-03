@@ -10,8 +10,9 @@ from agora_core.db import DB_NAME, connect, migrate
 def test_modulos(tmp_path, monkeypatch):
     c = connect(tmp_path / DB_NAME)
     migrate(c)
-    assert all(on for name, on in modules.state(c).items() if name not in (*modules.FOLLOW_CENTRAL, modules.FOLLOW_FABRICA, modules.FOLLOW_CRMDEV, "llamadas"))
+    assert all(on for name, on in modules.state(c).items() if name not in (*modules.FOLLOW_CENTRAL, modules.FOLLOW_FABRICA, modules.FOLLOW_CRMDEV, "llamadas", "telegram"))
     assert modules.state(c)["llamadas"] is False, "Llamadas nace apagado y no sigue a ninguna conexión"
+    assert modules.state(c)["telegram"] is False, "Telegram nace apagado"
     modules.save(c, {"llamadas": True})
     assert modules.state(c)["llamadas"] is True
     modules.save(c, {"llamadas": False})
@@ -139,7 +140,7 @@ def test_modules_dice_que_conector_tiene_cada_interruptor(tmp_path):
     settings, app = app_with(tmp_path, MemorySecrets())
     with TestClient(app, base_url=f"http://{settings.authority}") as client:
         owners = client.get("/modules", headers=HEADERS).json()["owners"]
-        assert owners == {"central": "central", "presupuestos": "central", "crmdev": "crmdev", "fabrica": "fabrica", "llamadas": "agentring"}
+        assert owners == {"central": "central", "presupuestos": "central", "crmdev": "crmdev", "fabrica": "fabrica", "llamadas": "agentring", "telegram": "telegram"}
         assert set(owners) <= set(modules.MODULES), "solo módulos que existen"
         assert client.put("/modules", json={"modules": {"correo": True}}, headers=HEADERS).json()["owners"] == owners
     assert owners == connectors.module_owners()

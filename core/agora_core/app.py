@@ -27,6 +27,7 @@ from .routes_connectors import connectors_router
 from .agentring_serve import ServeSupervisor
 from .calls_voice_mcp import VoiceMcp
 from .routes_agentring import agentring_router
+from .routes_telegram import telegram_router
 from .routes_calls_settings import calls_settings_router
 from . import agentring_transport, calls_rules, calls_sync, calls_turn
 from .routes_calls import calls_router
@@ -65,6 +66,8 @@ from .meetings import Recorder
 from .meeting_notes import Worker
 from .routes_calendar import calendar_router
 from .routes_central import CentralHealth, central_router, central_worker
+from .routes_central_alerts import central_alerts_router
+from . import central_alerts_telegram, central_alerts_watch, telegram_transport
 from .routes_central_views import central_views_router
 from .routes_central_write import central_write_router
 from .routes_central_window import central_window_router
@@ -173,6 +176,8 @@ def create_app(
             threading.Thread(target=modules.gated, args=("whatsapp", database_now, lambda own: chat_summary_worker(settings, extract_engines, own, chat_summary_health, summary_budget, chat_shadow), stop), daemon=True).start()
             # Clients and servers from Central, read-only, every half hour (user's decisions, 14/11 and 18/11/2026).
             threading.Thread(target=modules.gated, args=("central", database_now, lambda own: central_worker(settings, own, central_health, secrets), stop), daemon=True).start()
+            # Critical alerts of Central: detect, freeze the errand and wait for the user (user's decision, 02/12/2026); off by default.
+            threading.Thread(target=modules.gated, args=("central", database_now, lambda own: central_alerts_watch.run(own, settings.data_dir, secrets), stop), daemon=True).start()
             # CRMDev's clients for the directory, read-only, every half hour while «CRMDev» is on (user's decision, 19/11/2026).
             threading.Thread(target=modules.gated, args=("crmdev", database_now, lambda own: crmdev_sync.crmdev_worker(settings, own, crmdev_health, secrets), stop), daemon=True).start()
             # `agentring mcp` as a child process only while «Llamadas» is on and its connector is configured (user's decision, 30/11/2026).
@@ -183,6 +188,8 @@ def create_app(
             threading.Thread(target=modules.gated, args=("llamadas", database_now, lambda own: calls_rules.run(own, settings.data_dir, calls_transport_now), stop), daemon=True).start()
             threading.Thread(target=modules.gated, args=("llamadas", database_now, lambda own: calls_turn.worker(own, calls_turn.Deps(settings.data_dir, embedder, cache, secrets, engines, call_proposals)), stop), daemon=True).start()
             threading.Thread(target=modules.gated, args=("llamadas", database_now, lambda own: calls_sync.run(own, settings.data_dir, calls_transport_now), stop), daemon=True).start()
+            # Critical alerts of Central on the user's own Telegram bot, only while «Telegram» is on (user's decision, 02/12/2026).
+            threading.Thread(target=modules.gated, args=("telegram", database_now, lambda own: central_alerts_telegram.run(own, lambda: connect(settings.data_dir / DB_NAME), telegram_transport.make(secrets), secrets), stop), daemon=True).start()
             # Watson's voice: VoiceStudio opened in the background if it is closed (user's request, 16/11/2026).
             threading.Thread(target=tts.open_at_start, args=(database_now,), daemon=True).start()
         try:
@@ -273,6 +280,7 @@ def create_app(
     app.include_router(logs_router(settings))
     app.include_router(connectors_router(settings, secrets))
     app.include_router(agentring_router(settings, secrets, supervisor, serve_supervisor))
+    app.include_router(telegram_router(settings, secrets))
     app.include_router(calls_settings_router(settings))
     app.include_router(summary_router(settings, time.time()))
     app.include_router(assistant_router(settings, embedder, cache, secrets, engines, call_proposals))
@@ -288,6 +296,7 @@ def create_app(
     app.include_router(inbox_router(settings, summary_health, secrets))
     app.include_router(fiscal_router(settings, secrets))
     app.include_router(central_router(settings, central_health, secrets))
+    app.include_router(central_alerts_router(settings, secrets))
     app.include_router(central_views_router(settings, secrets))
     app.include_router(central_write_router(settings, secrets))
     app.include_router(central_window_router(settings))

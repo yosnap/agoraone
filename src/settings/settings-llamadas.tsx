@@ -1,10 +1,10 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { getCallsSettings, putCallsSettings, type CallMode, type CallRuleName, type CallsSettings } from '../api/core';
+import { getCallsLog, getCallsSettings, putCallsSettings, type CallMode, type CallRuleName, type CallsLogPage, type CallsSettings } from '../api/core';
 import { ModernSelect } from '../ui/modern-select';
 import { Loading, LoadError } from '../ui/load-state';
 import { ActionButton } from '../ui/action-button';
 
-const RULE_NAMES: CallRuleName[] = ['meetings', 'commitments', 'orders', 'daily'];
+const RULE_NAMES: CallRuleName[] = ['meetings', 'commitments', 'orders', 'daily', 'central_alerts'];
 const modes = [{ value: 'message', label: 'Mandar un mensaje' }, { value: 'call', label: 'Llamar' }];
 const HOUR = /^([01]\d|2[0-3]):[0-5]\d$/;
 const STATUS: Record<string, string> = { sent: 'Enviado', busy: 'Llamada en curso', omitted: 'Omitido', failed: 'Falló', no_devices: 'Sin móvil' };
@@ -22,13 +22,20 @@ export function CallsSettingsCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
+  const [log, setLog] = useState<CallsLogPage>({ rows: [], page: 1, pages: 1, total: 0 });
   const asked = useRef(false);
-  const show = (found: CallsSettings) => { setState(found); setForm({ cap: String(found.cap), quietFrom: found.quietFrom, quietTo: found.quietTo, hour: found.daily.hour ?? '08:30' }); };
+  const show = (found: CallsSettings) => { setState(found); setLog({ rows: found.log, page: 1, pages: found.logPages, total: found.logTotal }); setForm({ cap: String(found.cap), quietFrom: found.quietFrom, quietTo: found.quietTo, hour: found.daily.hour ?? '08:30' }); };
   const load = () => {
     setError('');
     getCallsSettings().then(show).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo leer el ajuste de Llamadas.'));
   };
   if (!asked.current) { asked.current = true; load(); }
+  const go = async (page: number) => {
+    setBusy(true); setError('');
+    try { setLog(await getCallsLog(page)); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo leer el registro.'); }
+    finally { setBusy(false); }
+  };
   const save = async (changes: Parameters<typeof putCallsSettings>[0], said: string) => {
     setBusy(true); setError(''); setNote('');
     try { show(await putCallsSettings(changes)); setNote(said); }
@@ -54,6 +61,7 @@ export function CallsSettingsCard() {
         onChange={event => void save({ [name]: { on: event.target.checked } }, event.target.checked ? 'Regla encendida.' : 'Regla apagada: no se avisará por ella.')}/> {state.labels[name] ?? name}</label>
       <ModernSelect value={state[name].mode} options={modes} disabled={busy} onChange={mode => void save({ [name]: { mode: mode as CallMode } }, 'Regla guardada.')}/>
     </li>)}</ul>
+    <small className="muted">«Alertas críticas de Central» avisa al móvil de cada alerta crítica con un código de seis cifras: respondiendo «SÍ código» se manda el arreglo al bot de Orca y con «NO código» se descarta. Una llamada solo avisa; el código llega después en un mensaje. Saltar el silencio con alertas críticas se elige en la tarjeta de Alertas de Central.</small>
     <form className="field-row" onSubmit={submit}>
       <label className="field">Hora del resumen del día<input value={form.hour} inputMode="numeric" onChange={event => setForm({ ...form, hour: event.target.value })} placeholder="08:30"/></label>
       <label className="field">Tope al día<input inputMode="numeric" value={form.cap} onChange={event => setForm({ ...form, cap: event.target.value })}/></label>
@@ -63,10 +71,15 @@ export function CallsSettingsCard() {
     </form>
     <small className="muted">Durante el horario de silencio no se avisa ni se llama. Al llegar al tope del día, no se manda nada más hasta mañana.</small>
     <h3>Registro reciente</h3>
-    {state.log.length === 0 ? <small className="muted">Todavía no se ha enviado ni omitido nada. El registro guarda la fecha, la regla, el tipo y el estado; nunca el texto.</small>
-      : <ul className="install-list">{state.log.map((row, index) => <li key={`${row.at}-${index}`} className="install-row">
+    {log.rows.length === 0 ? <small className="muted">Todavía no se ha enviado ni omitido nada. El registro guarda la fecha, la regla, el tipo y el estado; nunca el texto.</small>
+      : <ul className="install-list">{log.rows.map((row, index) => <li key={`${row.at}-${index}`} className="install-row">
         <span>{when(row.at)} · {state.labels[row.rule as CallRuleName] ?? row.rule} · {KIND[row.kind] ?? row.kind}</span>
         <small>{STATUS[row.status] ?? row.status}{row.motive ? ` (${row.motive})` : ''}</small></li>)}</ul>}
+    {log.pages > 1 && <div className="field-row" aria-label="Paginación del registro">
+      <ActionButton icon="back" label="← Anterior" disabled={busy || log.page <= 1} onClick={() => void go(log.page - 1)}/>
+      <small className="muted" role="status">Página {log.page} de {log.pages}</small>
+      <ActionButton icon="play" tone="neutral" label="Siguiente →" disabled={busy || log.page >= log.pages} onClick={() => void go(log.page + 1)}/>
+    </div>}
     {note && <span className="ok-note" role="status">{note}</span>}{error && <LoadError message={error}/>}
   </article>;
 }

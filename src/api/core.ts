@@ -271,12 +271,14 @@ export const putJevSettings = (changes: JevSettingsIn) => core<JevSettings>('/je
 export const putJevKey = (key: string | null) => core<JevSettings>('/jev/key', { key }, 'PUT');
 
 export type CallMode = 'message' | 'call';
-export type CallRuleName = 'meetings' | 'commitments' | 'orders' | 'daily';
+export type CallRuleName = 'meetings' | 'commitments' | 'orders' | 'daily' | 'central_alerts';
 export type CallRule = { on: boolean; mode: CallMode; hour?: string };
 export type CallLogRow = { at: string; rule: string; kind: string; status: string; motive: string | null };
-export type CallsSettings = Record<CallRuleName, CallRule> & { cap: number; quietFrom: string; quietTo: string; labels: Record<CallRuleName, string>; log: CallLogRow[] };
+export type CallsSettings = Record<CallRuleName, CallRule> & { cap: number; quietFrom: string; quietTo: string; labels: Record<CallRuleName, string>; log: CallLogRow[]; logPages: number; logTotal: number };
+export type CallsLogPage = { rows: CallLogRow[]; page: number; pages: number; total: number };
 export type CallsSettingsIn = Partial<{ [name in CallRuleName]: Partial<CallRule> } & { cap: number; quietFrom: string; quietTo: string }>;
 export const getCallsSettings = () => core<CallsSettings>('/calls/settings');
+export const getCallsLog = (page: number) => core<CallsLogPage>(`/calls/log?page=${page}`);
 export const putCallsSettings = (changes: CallsSettingsIn) => core<CallsSettings>('/calls/settings', changes, 'PUT');
 /** A notice or call Watson proposed for the user's phone: the exact text, nothing sent until a button is pressed. */
 export type CallProposal = { mode: CallMode; text: string; reason: string };
@@ -654,7 +656,7 @@ export type InstallJob = { id: string; name: string; state: 'running' | 'done' |
 export const getInstallJob = () => core<{ job: InstallJob | null }>('/doctor/install');
 export const installPiece = (id: string) => core<{ job: InstallJob }>('/doctor/install', { id });
 /** Modules (1.6): which are on; one off disappears, stops its background work and Watson loses its tools. */
-export type ModuleName = 'correo' | 'agenda' | 'fiscal' | 'trabajos' | 'reuniones' | 'voz' | 'musica' | 'oficina' | 'orca' | 'whatsapp' | 'jev' | 'presupuestos' | 'central' | 'fabrica' | 'crmdev' | 'llamadas';
+export type ModuleName = 'correo' | 'agenda' | 'fiscal' | 'trabajos' | 'reuniones' | 'voz' | 'musica' | 'oficina' | 'orca' | 'whatsapp' | 'jev' | 'presupuestos' | 'central' | 'fabrica' | 'crmdev' | 'llamadas' | 'telegram';
 /** `owners`: the connector whose card in Conectores holds the module's switch, and `windows`: that connector's window
  * label (`Connector.window`), for the modules whose connector has one (both absent in an older core). */
 export type ModulesState = { modules: Record<ModuleName, boolean>; labels: Record<ModuleName, string>; owners?: Partial<Record<ModuleName, string>>;

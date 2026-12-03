@@ -7,6 +7,7 @@ import { Loading, LoadError } from '../ui/load-state';
 import { ActionButton } from '../ui/action-button';
 import { CrmdevOrgs } from './crmdev-orgs';
 import { AgentringPanel } from './agentring-panel';
+import { TelegramPanel } from './telegram-panel';
 import { hereLabel } from '../ui/platform';
 
 // What a connector adds to its card beyond the common skeleton, by id. A new connector without extras adds nothing.
@@ -137,4 +138,5 @@ export const extras: Record<string, Extra> = {
   'cerebro-mcp': { Body: BrainMcp },
   fabrica: { Body: FabricaLink },
   agentring: { Body: AgentringPanel, keyPlaceholder: 'ak_…' },
+  telegram: { Body: TelegramPanel },
 };

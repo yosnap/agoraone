@@ -2,6 +2,8 @@
 no way out of the folder, and never the note of a private mail."""
 
 import json
+import shutil
+import subprocess
 import os
 
 import pytest
@@ -21,7 +23,10 @@ SECRET = "a" * 64
 @pytest.fixture
 def repo(tmp_path):
     root = tmp_path / "Web"
-    (root / ".git").mkdir(parents=True)
+    root.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "remote", "add", "origin", "https://github.com/acme/web.git"], check=True)
+    shutil.rmtree(root / ".git" / "hooks")
     (root / "docs").mkdir()
     (root / "docs" / "leeme.md").write_text("original")
     (root / "node_modules" / "x").mkdir(parents=True)
