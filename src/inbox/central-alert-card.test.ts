@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assignOptions, canAssign, approveLabel, approveNote, canApprove, settledText, isNoticeOnly, visibilityWarning, type WatchedAlert } from '../api/central-alerts';
+import { assignOptions, canAssign, approveLabel, approveNote, canApprove, cappedNote, settledText, isNoticeOnly, visibilityWarning, type WatchedAlert } from '../api/central-alerts';
 
 const base = { key: 'abc', kind: 'web', name: 'Web caída', state: 'pending', reason: null, since: '2026-12-02T08:00:00Z' };
 const withErrand = { ...base, errand: { bot: 'Webs', project: 'Acme', repo: 'acme/web', subject: 'Arreglar', body: 'texto' } } as WatchedAlert;
@@ -65,4 +65,11 @@ test('el aviso de la issue distingue público, no comprobado y privado', () => {
   assert.match(visibilityWarning(undefined), /No se ha podido comprobar/);
   assert.equal(visibilityWarning('private'), '');
   assert.equal(visibilityWarning('internal'), '');
+});
+
+test('una alerta cortada por el tope diario lo dice en la tarjeta mientras se pueda actuar', () => {
+  assert.equal(cappedNote(withErrand), '');
+  assert.match(cappedNote({ ...withErrand, capped: true }), /tope diario.*aprobarla desde aquí/);
+  assert.doesNotMatch(cappedNote({ ...noticeOnly, capped: true }), /aprobarla/);
+  assert.equal(cappedNote({ ...withErrand, capped: true, state: 'sent' }), '');
 });

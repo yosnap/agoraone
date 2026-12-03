@@ -12,6 +12,8 @@ export type AlertsWatchSettings = { enabled: boolean; minutes: number; bots: Par
 export type AlertsWatchSettingsIn = Partial<{ enabled: boolean; minutes: number; bots: Partial<Record<AlertBotKind, string | null>>; serverBot: string | null; skipQuiet: boolean; telegram: boolean; notifyResolved: boolean; launchAgent: LaunchAgent }>;
 export type WatchedAlert = { key: string; kind: string; name: string; state: string; reason: string | null; since: string; fingerprint: string | null;
   screenOnly?: boolean;
+  /** The daily cap of phone notices stopped it: it never reached the phone nor Telegram. */
+  capped?: boolean;
   errand: { mode?: 'errand' | 'launch' | 'issue' | 'vscode'; agent?: LaunchAgent; bot?: string; project: string; repo: string; subject: string; body: string } | null };
 
 export const getAlertsWatchSettings = () => core<AlertsWatchSettings>('/central/alerts-watch/settings');
@@ -32,6 +34,9 @@ export const canApprove = (alert: WatchedAlert) => alert.errand !== null && !(al
 /** Only an alert that has not been sent can be assigned (again). */
 export const canAssign = (alert: WatchedAlert) => !(alert.state in SETTLED);
 export const settledText = (alert: WatchedAlert) => alert.reason ?? SETTLED[alert.state] ?? '';
+/** What the card says when the daily cap kept a critical alert off the phone, so it does not go unnoticed. */
+export const cappedNote = (alert: WatchedAlert) => !alert.capped || alert.state in SETTLED ? ''
+  : `No llegó al móvil: ya se había alcanzado el tope diario de avisos.${alert.errand ? ' Puedes aprobarla desde aquí.' : ''}`;
 export const isLaunch = (alert: WatchedAlert) => alert.errand?.mode === 'launch';
 export const isLocal = (alert: WatchedAlert) => alert.errand?.mode === 'issue' || alert.errand?.mode === 'vscode';
 

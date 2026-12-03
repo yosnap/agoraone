@@ -182,6 +182,7 @@ def test_daily_cap_stops_the_notices(database, monkeypatch):
     assert phone.notify(database, transport, datetime.now().astimezone().replace(hour=12, minute=0)) == 1
     assert len(transport.messages) == 1
     assert database.execute("SELECT COUNT(*) FROM central_alert_watch WHERE phone_notified_at IS NOT NULL").fetchone()[0] == 2
+    assert [a["key"] for a in approval.listing(database) if a["capped"]] == ["b"]  # the Bandeja says the cap stopped it
 
 
 def test_call_only_informs_and_a_message_carries_the_code(database, monkeypatch):
