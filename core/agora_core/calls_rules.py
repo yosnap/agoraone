@@ -21,12 +21,12 @@ HOUR = r"([01]\d|2[0-3]):[0-5]\d"
 MAX_ATTEMPTS = 3  # reintentos de un mismo aviso que falla antes de darlo por perdido
 TICK_SECONDS = 60.0
 RULES = {"meetings": "Reuniones que van a empezar", "commitments": "Compromisos de hoy o mañana en el correo",
-         "orders": "Encargos que esperan confirmación", "daily": "Resumen del día"}
+         "orders": "Encargos que esperan confirmación", "daily": "Resumen del día", "central_alerts": "Alertas críticas de Central"}
 DEFAULTS = {**{name: {"on": False, "mode": "message"} for name in RULES}, "cap": 5, "quietFrom": "22:00", "quietTo": "08:00"}
 DEFAULTS["daily"] = {"on": False, "mode": "message", "hour": "08:30"}
 # Con llamada, el motivo y el texto son frases fijas de AgoraOne: nunca el título de un evento ni el asunto de un correo.
 CALL_REASONS = {"meetings": "Reunión próxima", "commitments": "Compromiso próximo", "orders": "Algo espera tu confirmación",
-                "daily": "Resumen del día"}
+                "daily": "Resumen del día", "central_alerts": "Alerta crítica en Central"}
 CALL_PHRASES = {"meetings": "Tienes una reunión que empieza en unos minutos. Mira la agenda en AgoraOne.",
                 "commitments": "Tienes un plazo de un correo para hoy o mañana. Míralo en la Bandeja de AgoraOne."}
 log = logging.getLogger("agora.calls")
@@ -178,6 +178,12 @@ def run(own: threading.Event, settings_dir, make_transport, seconds: float = TIC
                 transport = make_transport() if any(chosen[name]["on"] for name in RULES) else None
                 if transport is not None:
                     tick(connection, transport)
+                    from . import central_alerts_agentring  # aquí dentro: ese módulo usa este
+                    central_alerts_agentring.notify(connection, transport)
+                    try:
+                        central_alerts_agentring.notify_resolved(connection, transport)
+                    except Exception as error:  # noqa: BLE001 - an informative notice never stops the cycle; only the type is kept
+                        log.warning("Aviso de resuelta: %s", type(error).__name__)
             finally:
                 connection.close()
         except Exception as error:  # noqa: BLE001

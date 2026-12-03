@@ -71,7 +71,7 @@ siempre `--no-consult`, huella caducada). Nunca se ejecuta el agentring real ni 
   Se marca también al enviar o al omitir. En llamada, las reglas automáticas usan un motivo y un contexto fijos.
 - Sin ninguna regla encendida, el worker no consulta el Llavero ni crea el transporte.
 - **Worker** (`calls_rules.py`, solo con el módulo `llamadas` encendido): evalúa las reglas, respeta tope y silencio y
-  registra en `calls_log` (migración `0042_agentring_log.sql`) fecha, regla, tipo y estado, nunca el texto.
+  registra en `calls_log` (migración `0042_agentring_log.sql`) fecha, regla, tipo y estado, nunca el texto. El «Registro reciente» de Ajustes › Llamadas se pagina de 10 en 10 (`GET /calls/log?page=N`, más reciente primero).
 - **Watson** (`calls_tools.py`): `avisar_por_telefono` y `llamarme` solo dejan una propuesta. La tarjeta
   (`src/assistant/call-proposals.tsx`) enseña el texto exacto y los botones «Enviar al móvil» y «Llamarme ahora».
   Cada pulsación pide una vista previa (`POST /assistant/proposals/{id}/call-preview`) y confirma con un token de un solo uso
@@ -181,3 +181,37 @@ de la voz llama.
 
 La voz la genera Gemini Live con la clave de Gemini del propio usuario: el coste de esas llamadas lo factura Google a su
 cuenta.
+
+## Alertas críticas de Central (fases 1 y 2: vigilante, aprobación en pantalla y aviso al móvil)
+
+Decisión del usuario del 02/12/2026. Con el módulo Central activo y la regla encendida en Ajustes › Llamadas › «Alertas críticas de Central» (todo apagado por defecto), el núcleo sondea `GET /api/v1/alertas` cada 5 minutos (mínimo 2) y solo actúa sobre las de nivel `critical`.
+
+- Por cada alerta nueva congela un encargo de arreglo con plantilla fija; el texto de la alerta va como dato delimitado y sin líneas con pinta de clave.
+- El destino sale del `href` de la alerta, leído solo en el núcleo: un proyecto va al repositorio registrado en Orca con el bot elegido por tipo (web, ssl, deps); un servidor, al bot de servidores. Sin bot elegido, si el repositorio del proyecto está registrado en Orca, la aprobación lanza Claude Code o Codex (elegido en Ajustes) en un espacio de trabajo nuevo, con las mismas garantías; los avisos no críticos solo se asignan en pantalla (decisión del usuario, 02/12/2026; pendiente de implementar, plan `plans/261202-1651-alertas-destino-por-escalones`). Sin bot ni repositorio registrado, la tarjeta es solo aviso y no se puede enviar nada.
+- La tarjeta de la Bandeja muestra el encargo exacto y los botones «Aprobar y enviar a <bot>» y «Descartar». Nada se envía sin pulsar; un envío por aprobación.
+- Lo privado o «solo en este Mac» (según la confidencialidad de las notas del vault, porque Central no tiene campo de privacidad) no se prepara.
+- Central no tiene campo de privacidad: «privado» se deduce de las notas del vault (título o carpeta `Clientes/<nombre>`) del proyecto y del cliente, y se vuelve a comprobar al aprobar; si entre tanto pasó a privado, no se envía y la tarjeta queda como aviso. Las alertas de servidor no llevan cliente, así que solo cuenta el nombre del servidor.
+- Desde la pantalla, la aprobación va ligada a la huella del encargo que se veía: si cambió, no se envía y la tarjeta se recarga. Desde el móvil hace falta además la regla encendida. Si Orca falla antes de enviar (buzón caído, bot en pausa), la alerta vuelve a poder aprobarse; solo un envío que pudo salir queda «sin confirmar».
+- El registro de acciones guarda tipo, nombre y bot, nunca el texto de la alerta. «Saltar el horario de silencio» solo se guarda; lo usarán los canales de la fase siguiente.
+- Rutas: `GET/PUT /central/alerts-watch/settings`, `GET /central/alerts-watch`, `POST /central/alerts-watch/{key}/approve|dismiss`. Código: `central_alerts_watch.py`, `central_alerts_route.py`, `central_alerts_approve.py`.
+
+### Aviso al móvil y aprobación por código (fase 2)
+
+Con la regla «Alertas críticas de Central» encendida (mensaje o llamada) y el vigilante activo, el trabajo de Llamadas avisa una sola vez por alerta cuando esta queda lista (o como aviso sin destino).
+
+- Frase fija (`agentring_outbound.central_alert_notice`): «Alerta crítica en Central: caída de Web Uno. ¿Mando a <bot> el arreglo? Responde SÍ 482913 o NO 482913 (30 min).» Lleva tipo, nombre, bot y código; nunca el detalle de la alerta, IP, rutas, URL ni la clave de Central. Si el proyecto o su cliente es privado o «solo en este Mac», sale solo «Alerta crítica en Central.», sin código. Sin destino, avisa de abrir AgoraOne.
+- El código son 6 cifras, único entre las alertas pendientes. Solo se guarda su hash, ligado a la alerta y a la huella del encargo, y caduca a los 30 minutos. Un mensaje del móvil no indica a qué aviso responde, por eso el código es el vínculo.
+- `central_alerts_agentring.handle_replies` lee los eventos `message` ya guardados por el sondeo de Llamadas (la Bandeja los conserva) con su propia marca de lo leído. Solo valen «SÍ <código>» y «NO <código>» exactos (sin importar mayúsculas ni tildes); cualquier otro texto es dato y no hace nada. «SÍ» aprueba con el canal `agentring` (`central_alerts_approve.approve`: un envío, huella y privacidad comprobadas) y responde «Enviado a <bot>» o el motivo; «NO» descarta la alerta.
+- Un código erróneo o de otra alerta no envía nada. Tres códigos erróneos en una hora invalidan todos los códigos pendientes: hay que aprobar desde la pantalla.
+- Una llamada solo informa con una frase sin código; el código llega justo después en un mensaje.
+- Si la llamada sale y el mensaje con el código falla, no se vuelve a llamar: se reintenta solo el mensaje (hasta 3 veces), comprobando de nuevo el tope diario y el horario de silencio.
+- Repetir un código ya resuelto (aprobada, descartada o cerrada) no cuenta como código erróneo: se contesta «Esa alerta ya está resuelta.» a cada repetición, sin límite que bloquee.
+- Mientras los códigos están bloqueados, el aviso sale sin código y dice «Apruébala en AgoraOne».
+- Tras procesar una respuesta con el código de una alerta real, sus 6 cifras se sustituyen por «······» en el texto de la Bandeja. Si procesarla falla, no se atasca la cola ni se cuenta dos veces. La primera vez solo se fija la marca de lo leído: el historial anterior no se procesa.
+- Respeta el tope diario y el horario de silencio de Llamadas. Saltarse el silencio solo ocurre con el interruptor «Saltar el horario de silencio con alertas críticas» de Ajustes › Alertas de Central (apagado por defecto).
+- Todo pasa por `calls_transport`; solo `agentring_transport.py` nombra agentring. El registro (`calls_log` y de acciones) guarda regla, tipo y estado, nunca el texto ni el código.
+- Migración `0046_central_alert_phone.sql` (marca de aviso e intentos de envío). Código: `central_alerts_agentring.py`.
+
+### Aviso de «resuelta»
+
+Decisión del usuario del 02/12/2026. Con el interruptor «Avisar cuando una alerta ya se haya resuelto» de Ajustes › Alertas de Central (apagado por defecto), cuando Central deja de listar una alerta cuyo aviso llegó de verdad al móvil (`phone_sent = 1` en agentring, `telegram_message_id` en Telegram), el mismo canal manda «Resuelta en Central: <tipo> · <nombre>» (solo «Resuelta en Central.» si es privada). Por agentring es siempre un mensaje, nunca una llamada; en Telegram, un mensaje nuevo sin botones. Sale una sola vez por alerta y canal, y solo si un sondeo posterior al cierre sigue sin listarla a ningún nivel (`resolved_confirmed_at`; si solo baja de crítica a aviso no se confirma, ni con una respuesta de Central sin lista de alertas, ni si desaparecen a la vez todas las abiertas habiendo más de una); si reaparece, no sale nada. Solo se avisa de lo cerrado después de encender el interruptor y en las últimas 24 horas (al migrar, lo ya cerrado se da por avisado). Respeta el horario de silencio y «Saltar el horario de silencio»; respeta el tope diario (si lo ha alcanzado, queda en el registro de Llamadas y no se reintenta) pero no cuenta para él, para no quitar sitio a una alerta crítica nueva. Si el móvil está ocupado o el envío falla, se reintenta en los ciclos siguientes hasta 3 veces y luego se da por avisado con `resuelta-movil-fallida` o `resuelta-telegram-fallida`. Que la alerta sea privada se guarda al congelarla (`private`), no se deduce del texto del motivo. Va al registro de acciones como `central.alerta.resuelta-movil` o `resuelta-telegram`, sin texto de la alerta.

@@ -12,6 +12,7 @@ import { MailCard } from './mail-card';
 import { ChatCard } from './chat-card';
 import { CallCard } from './call-card';
 import { useOrcaProjects } from '../orca/orca-projects';
+import { CentralAlerts } from './central-alert-card';
 import { moduleOn, modulesRead, useModules } from '../shell/modules';
 import '../calendar/calendar.css';
 import './inbox.css';
@@ -212,6 +213,7 @@ export function InboxView({ discreet }: { discreet: boolean }) {
     {callProblem && <LoadError message={`Llamadas: ${callProblem}`}/>}
     {error && <LoadError message={error} onRetry={() => void load()}/>}
     {note && <p className="ok-note" role="status">{note}</p>}
+    {moduleOn(modules, 'central') && state === 'pending' && <CentralAlerts onNote={noted}/>}
     {items === null ? <Loading label="Leyendo la Bandeja" lines={4}/>
       : cards.length > 0 && shown.length === 0 ? <p className="muted">Nada coincide con la búsqueda.</p>
       : cards.length === 0 ? !error && <p className="muted">{state === 'pending' ? 'No hay nada pendiente. Si acabas de conectar una cuenta, los resúmenes llegan en unos minutos.' : 'Nada por aquí.'}</p>

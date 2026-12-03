@@ -47,7 +47,8 @@ export function CalendarsSettingsCard() {
     <div className="card-head"><h2 id="calendars-title">Calendarios</h2>
       {isMac && nativeAccess && <span className={`status-badge ${nativeAccess === 'granted' ? 'good' : 'paused'}`}>
         Calendario de macOS · {nativeAccess === 'granted' ? 'Con permiso' : nativeAccess === 'unavailable' ? 'No disponible' : 'Sin permiso'}</span>}</div>
-    <p>Configura el ámbito, la visibilidad y la confidencialidad de tus calendarios. {isMac && 'Aquí también están los calendarios y recordatorios de macOS.'}</p>
+    <p>Los calendarios de Google Calendar{isMac && ' y los calendarios y recordatorios de macOS'}. AgoraOne los lee para tu agenda
+      y solo crea eventos o recordatorios cuando lo confirmas. Nunca borra.</p>
     {isMac && nativeAccess && nativeAccess !== 'granted' && nativeAccess !== 'unavailable' && <p><button type="button" className="button primary"
       onClick={() => void askCalendarAccess().then(found => { setStatus(found); void load(); }).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo pedir el permiso.'))}>Dar permiso</button></p>}
     {isMac && nativeAccess === 'denied' && <p className="muted">Si lo denegaste, se cambia en Ajustes del Sistema › Privacidad y seguridad › Calendarios y Recordatorios.</p>}

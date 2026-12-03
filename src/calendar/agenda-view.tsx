@@ -83,8 +83,8 @@ export function AgendaView({ discreet, onOpen }: { discreet: boolean; onOpen: (s
   return <section className="page agenda" aria-labelledby="agenda-title">
     <div className="eyebrow">AGENDA{discreet ? ' · MODO DISCRETO' : ''}</div>
     <h1 id="agenda-title">Agenda</h1>
-    <p className="page-lead">Tus calendarios de Google Calendar{isMac ? ' y los calendarios y recordatorios de macOS' : ''}, con los solapes marcados.
-      Los cambios se guardan cuando los confirmas.</p>
+    <p className="page-lead">{isMac ? 'Tus calendarios y recordatorios de macOS (iCloud, Google, Exchange…) y tus cuentas de Google Calendar, con los solapes marcados.'
+      : 'Tus calendarios de Google Calendar, con los solapes marcados.'} Los eventos y recordatorios se crean solo cuando lo confirmas. AgoraOne nunca borra ninguno.</p>
     <div className={`agenda-layout${notices ? '' : ' alone'}`}>
       <div className="agenda-main">
         {status === null && !error ? <Loading label="Leyendo el calendario"/> : status && status.events !== 'granted' ? <article className="card">
