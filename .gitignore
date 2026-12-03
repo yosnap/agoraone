@@ -24,3 +24,6 @@ skills-lock.json
 # The meetings' system-audio helper, compiled from core/helpers/*.swift (pnpm helpers).
 /core/helpers/bin
 .agora-library-test-*/
+
+# The user's promo and tutorial videos (rendered outside this app's sources).
+promo/
