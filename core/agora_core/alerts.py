@@ -99,9 +99,9 @@ def collect(connection: sqlite3.Connection, now: datetime | None = None, store=N
     try:
         if store.status()["events"] == "granted":
             start, end = calendar_store.day_range("hoy", now)
-            day = calendar_store.agenda(connection, store, start, end, audience=audience)
+            day = calendar_store.agenda(connection, store, start, end, audience=audience, problems=problems)
             # A meeting right after midnight belongs to tomorrow's agenda: the next minutes are asked apart.
-            soon = calendar_store.agenda(connection, store, now, now + MEETING_AHEAD, audience=audience)["events"]
+            soon = calendar_store.agenda(connection, store, now, now + MEETING_AHEAD, audience=audience, problems=problems)["events"]
             levels = calendar_store.settings(connection)
     except Exception:  # noqa: BLE001
         problems.append("No se pudo leer el calendario.")
@@ -138,7 +138,7 @@ def collect(connection: sqlite3.Connection, now: datetime | None = None, store=N
             parts.append(f"{_plural(len(missed), 'llamada')} sin devolver")
         morning = {"key": f"morning:{now.date().isoformat()}", "kind": "summary", "title": "Tu día en AgoraOne", "body": " · ".join(parts) + ".",
                    "at": now.date().isoformat()}
-    return {"alerts": alerts, "morning": morning, "problems": problems, "callsProblem": calls_problem, "events": day["events"],
+    return {"alerts": alerts, "morning": morning, "problems": list(dict.fromkeys(problems)), "callsProblem": calls_problem, "events": day["events"],
             "overlaps": day["overlaps"], "reminders": day["reminders"], "pending": len(pending), "missed": missed}
 
 

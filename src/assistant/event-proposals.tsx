@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { createEvent, dismissProposal, getCalendars, type CalendarInfo } from '../api/core';
 import { ModernSelect } from '../ui/modern-select';
+import { calendarOption } from '../calendar/calendar-target';
 
 export type ProposedEvent = { title: string; start: string; end: string; allDay: boolean; location: string | null; notes: string | null; calendar: string | null };
 type EventProposal = { id: string; event: ProposedEvent; state: 'open' | 'busy' | 'clash' | 'made' | 'dismissed'; result?: string };
@@ -20,28 +21,36 @@ export function useEventProposals() {
       void dismissProposal(proposal.id).catch(() => undefined);
       settle(proposal.id, { state: 'made', result: `Evento «${title}» creado.` });
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 409) settle(proposal.id, { state: 'clash', result: failure.message });
+      if (failure instanceof ApiError && failure.status === 409 && Array.isArray(failure.data?.clashes)) settle(proposal.id, { state: 'clash', result: failure.message });
       else settle(proposal.id, { state: 'open', result: failure instanceof Error ? failure.message : 'No se pudo crear el evento.' });
     }
   };
   const dismiss = (proposal: EventProposal) => { settle(proposal.id, { state: 'dismissed', result: 'Evento descartado: no se ha creado nada.' }); void dismissProposal(proposal.id).catch(() => undefined); };
-  return { list, create, dismiss, add: (id: string, event: ProposedEvent) => setList(all => all.some(p => p.id === id) ? all : [...all, { id, event, state: 'open' }]), clear: () => setList([]) };
+  return { list, create, dismiss, reselect: (id: string) => settle(id, { state: 'open', result: undefined }),
+    add: (id: string, event: ProposedEvent) => setList(all => all.some(p => p.id === id) ? all : [...all, { id, event, state: 'open' }]), clear: () => setList([]) };
 }
 
 function EventCard({ proposal, state, calendars }: { proposal: EventProposal; state: ReturnType<typeof useEventProposals>; calendars: CalendarInfo[] }) {
   const wanted = (proposal.event.calendar ?? '').toLowerCase();
-  const [calendarId, setCalendarId] = useState(() => (calendars.find(c => wanted && (c.title.toLowerCase().includes(wanted) || c.account.toLowerCase().includes(wanted))) ?? calendars[0])?.id ?? '');
+  const [selection, setSelection] = useState<string | null>(null);
+  const suggested = calendars.some(c => c.source === 'google') ? ''
+    : (calendars.find(c => wanted && (c.title.toLowerCase().includes(wanted) || c.account.toLowerCase().includes(wanted))) ?? calendars[0])?.id ?? '';
+  const calendarId = selection ?? suggested;
+  const canCreate = calendars.some(c => c.id === calendarId) && proposal.state !== 'busy';
   const open = proposal.state === 'open' || proposal.state === 'busy' || proposal.state === 'clash';
   return <article className="card note-proposal" aria-label="Evento propuesto">
     <strong>Evento propuesto: {proposal.event.title}</strong>
     <small>{when(proposal.event.start, proposal.event.allDay)}{proposal.event.location ? ` · ${proposal.event.location}` : ''}</small>
     {proposal.event.notes && <small className="muted">{proposal.event.notes}</small>}
     {open && <>
-      {calendars.length > 0 && <label className="field">Calendario<ModernSelect value={calendarId} onChange={setCalendarId} options={calendars.map(c => ({ value: c.id, label: `${c.title} · ${c.account}` }))}/></label>}
+      <label className="field">Calendario<ModernSelect value={calendarId} disabled={!calendars.length || proposal.state === 'busy'}
+        onChange={id => { setSelection(id); state.reselect(proposal.id); }}
+        options={[{ value: '', label: 'Elige un calendario' }, ...calendars.map(calendarOption)]}/></label>
       <div className="inbox-actions">
         {proposal.state === 'clash'
-          ? <button type="button" className="button primary" onClick={() => void state.create(proposal, calendarId || null, true)}>Crear igualmente</button>
-          : <button type="button" className="button primary" disabled={proposal.state === 'busy'} onClick={() => void state.create(proposal, calendarId || null)}>{proposal.state === 'busy' ? 'Creando…' : 'Crear el evento'}</button>}
+          ? <button type="button" className="button primary" disabled={!canCreate} onClick={() => void state.create(proposal, calendarId, true)}>Crear igualmente</button>
+          : <button type="button" className="button primary" disabled={!canCreate} onClick={() => void state.create(proposal, calendarId)}>
+            {proposal.state === 'busy' ? 'Creando…' : 'Crear el evento'}</button>}
         <button type="button" className="button" onClick={() => state.dismiss(proposal)}>Descartar</button>
       </div>
     </>}
@@ -52,7 +61,7 @@ function EventCard({ proposal, state, calendars }: { proposal: EventProposal; st
 export function EventProposals({ state }: { state: ReturnType<typeof useEventProposals> }) {
   const [calendars, setCalendars] = useState<CalendarInfo[]>([]);
   const asked = useRef(false);
-  if (!asked.current && state.list.length) { asked.current = true; void getCalendars().then(found => setCalendars(found.calendars.filter(c => c.kind === 'event' && c.writable))).catch(() => undefined); }
+  if (!asked.current && state.list.length) { asked.current = true; void getCalendars().then(found => setCalendars(found.calendars.filter(c => c.kind === 'event' && c.writable && !c.hidden))).catch(() => undefined); }
   if (!state.list.length) return null;
   return <>{state.list.map(proposal => <EventCard key={proposal.id} proposal={proposal} state={state} calendars={calendars}/>)}</>;
 }

@@ -7,6 +7,7 @@ import hashlib
 import json
 import threading
 from datetime import date, datetime, timedelta, timezone
+from typing import Protocol
 
 STATUS = {0: "undetermined", 1: "restricted", 2: "denied", 3: "granted", 4: "write_only"}
 WAIT = 25  # seconds per macOS prompt: two prompts stay within the backend's 60 s limit
@@ -18,6 +19,29 @@ class CalendarError(RuntimeError):
 
 class StaleEvent(CalendarError):
     """The event changed (here or elsewhere) since the user saw it."""
+
+
+class CalendarStore(Protocol):
+    def status(self) -> dict: ...
+    def request(self) -> dict: ...
+    def calendars(self) -> list[dict]: ...
+    def events(self, start: datetime, end: datetime) -> list[dict]: ...
+    def detail(self, event_id: str) -> dict: ...
+    def update(self, event_id: str, changes: dict, expected: str) -> None: ...
+    def reminders(self, until: datetime) -> list[dict]: ...
+    def create_event(self, calendar_id: str | None, title: str, start: datetime, end: datetime, all_day: bool,
+                     location: str | None, notes: str | None) -> str: ...
+    def create_reminder(self, calendar_id: str | None, title: str, due: datetime | None, notes: str | None) -> str: ...
+
+
+# EventKit identifiers stay intact. Google's calendar key is bounded and opaque, while an event ID
+# must carry the provider's occurrence ID (Google permits up to 1024 characters).
+GOOGLE_PREFIX = "google:"
+EVENT_ID_LIMIT = 1500
+
+
+def google_reference(resource_id: str) -> str:
+    return GOOGLE_PREFIX + hashlib.sha256(resource_id.encode()).hexdigest()
 
 
 def _iso(moment: datetime) -> str:
@@ -47,6 +71,9 @@ FIELDS = ("title", "start", "end", "allDay", "location", "notes")
 def revision(detail: dict) -> str:
     """What the event looked like when the user saw it: any change since (here or elsewhere) gives another value."""
     seen = [detail.get(k) for k in (*FIELDS, "modified")]
+    resource_id = detail.get("id", "")
+    if resource_id.startswith(GOOGLE_PREFIX):
+        seen.append(resource_id)
     return hashlib.sha256(json.dumps(seen, ensure_ascii=False).encode()).hexdigest()[:32]
 
 
@@ -310,7 +337,7 @@ class FakeStore:
         return item["id"]
 
 
-def default_store():
+def default_store() -> CalendarStore:
     try:
         return EventKitStore()
     except Exception:  # noqa: BLE001 - not macOS, or PyObjC missing: the calendar says it is not available
@@ -342,8 +369,8 @@ _SHARED = None
 _SHARED_LOCK = threading.Lock()
 
 
-def shared():
-    """The one store the core uses (EventKit, created on first use)."""
+def shared() -> CalendarStore:
+    """The store used by the Agenda, Watson and notices."""
     global _SHARED
     with _SHARED_LOCK:
         if _SHARED is None:
@@ -351,7 +378,7 @@ def shared():
         return _SHARED
 
 
-def use(store) -> None:
+def use(store: CalendarStore | None) -> None:
     """Tests (and create_app) choose the store."""
     global _SHARED
     with _SHARED_LOCK:
@@ -363,7 +390,8 @@ def settings(connection) -> dict[str, dict]:
             for r in connection.execute("SELECT calendar_id, scope_id, confidentiality, hidden FROM calendar_setting")}
 
 
-def agenda(connection, store, start: datetime, end: datetime, audience: str = "owner", describe: bool = False) -> dict:
+def agenda(connection, store: CalendarStore, start: datetime, end: datetime, audience: str = "owner", describe: bool = False,
+           problems: list[str] | None = None) -> dict:
     """Events and pending reminders between start and end, with overlaps. For an external audience (a remote
     model), only calendars marked normal; hidden calendars never."""
     chosen = settings(connection)
@@ -374,7 +402,13 @@ def agenda(connection, store, start: datetime, end: datetime, audience: str = "o
             return False
         return audience == "owner" or setting.get("confidentiality", "normal") == "normal"
     try:
-        events = sorted((e for e in store.events(start, end) if shown(e)), key=lambda e: e["start"])
+        read = getattr(store, "read_events", None)
+        if problems is not None and read is not None:
+            found, notices = read(start, end)
+            problems.extend(notices)
+        else:
+            found = store.events(start, end)
+        events = sorted((e for e in found if shown(e)), key=lambda e: e["start"])
         reminders = [r for r in store.reminders(end) if shown(r)] if store.status()["reminders"] == "granted" else []
     except CalendarError:
         raise
@@ -392,4 +426,8 @@ def agenda(connection, store, start: datetime, end: datetime, audience: str = "o
             item["calendar"] = calendar.get("title") or None
             item["account"] = calendar.get("account") or None
             item["scope"] = scopes.get(chosen.get(item["calendarId"], {}).get("scopeId"))
+    if audience != "owner":
+        # Remote occurrence IDs are routing data. External readers need only a stable reference for overlaps.
+        events = [{**e, "id": google_reference(e["id"]), "calendarId": google_reference(e["calendarId"])}
+                  if e["id"].startswith(GOOGLE_PREFIX) else e for e in events]
     return {"events": events, "reminders": reminders, "overlaps": overlaps(events)}

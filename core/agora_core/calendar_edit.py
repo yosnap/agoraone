@@ -81,12 +81,17 @@ def _change(connection: sqlite3.Connection, store, event_id: str, revision: str,
     before = allowed(connection, store, event_id, revision)
     after = {"title": changes["title"], "start": calendar_store._iso(changes["startAt"]), "end": calendar_store._iso(changes["endAt"]),
              "allDay": changes["allDay"], "location": changes["location"], "notes": changes["notes"]}
+    # Keep the existing audit schema and a reference distinct per Google account, even for long remote IDs.
+    reference = (calendar_store.google_reference(event_id)
+                 if event_id.startswith(calendar_store.GOOGLE_PREFIX) else event_id)
     kept = connection.execute("INSERT INTO calendar_change (event_id, before, after, changed_at) VALUES (?, ?, ?, ?)",
-                              (event_id, json.dumps({k: before.get(k) for k in calendar_store.FIELDS}, ensure_ascii=False),
+                              (reference, json.dumps({k: before.get(k) for k in calendar_store.FIELDS}, ensure_ascii=False),
                                json.dumps(after, ensure_ascii=False), datetime.now(timezone.utc).isoformat(timespec="seconds"))).lastrowid
     connection.commit()  # the copy exists before the calendar is touched
     store.update(event_id, changes, revision)
     connection.execute("UPDATE calendar_change SET applied = 1 WHERE id = ?", (kept,))
     connection.commit()
+    if event_id.startswith(calendar_store.GOOGLE_PREFIX):
+        return {"id": event_id}
     ident, at, _ = event_id.rpartition("@")
     return {"id": f"{ident}@{after['start']}" if at else event_id}  # an occurrence's id says when it starts
