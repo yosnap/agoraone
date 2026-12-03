@@ -35,9 +35,11 @@ def message(uid: int, subject: str = "Factura", html: bool = False, attachment: 
 class FakeImap:
     """Enough of imaplib.IMAP4 for the sync, and it fails any command that could change the mailbox."""
 
-    def __init__(self, messages: dict[int, bytes], uidvalidity: int = 7, password: str = "clave-buena", sizes: bool = True, refuse: set[int] | None = None):
+    def __init__(self, messages: dict[int, bytes], uidvalidity: int = 7, password: str = "clave-buena", sizes: bool = True, refuse: set[int] | None = None,
+                 flagged: set[int] | None = None):
         self.messages, self.uidvalidity, self.password = messages, uidvalidity, password
         self.sizes, self.refuse = sizes, refuse or set()
+        self.flagged = flagged or set()
         self.commands: list[str] = []
         self.readonly = None
 
@@ -77,7 +79,10 @@ class FakeImap:
             if "RFC822.SIZE" not in spec and uids[0] in self.refuse:
                 return "NO", [b"no disponible ahora"]
             for uid in uids:
-                if "RFC822.SIZE" in spec:
+                if "FLAGS" in spec:
+                    if uid in self.messages:
+                        data.append(f"{uid} (UID {uid} FLAGS ({'\\Deleted' if uid in self.flagged else '\\Answered'}))".encode())
+                elif "RFC822.SIZE" in spec:
                     data.append(f"{uid} (UID {uid} RFC822.SIZE {len(self.messages[uid])})".encode() if self.sizes else f"{uid} (UID {uid})".encode())
                 else:
                     data.append((f"{uid} (UID {uid} BODY[] {{{len(self.messages[uid])}}}".encode(), self.messages[uid]))
@@ -126,6 +131,35 @@ def test_sincroniza_solo_lo_nuevo_y_sin_tocar_el_buzon(db):
     assert json.loads(rows[1]["attachments"])[0]["name"] == "factura-001.pdf"
     status = db.execute("SELECT status, last_error, imap_host, username FROM mail_account").fetchone()
     assert (status["status"], status["last_error"], status["imap_host"], status["username"]) == ("ok", None, "imap.gmail.com", "yo@example.com")
+
+
+def test_borrados_en_el_servidor_se_mueven_solos_a_la_papelera(db):
+    account = mail.create_account(db, {"address": "yo@example.com", "provider": "gmail"})
+    server = FakeImap({1: message(1), 2: message(2), 3: message(3)})
+    assert mail.sync_account(db, account, "clave-buena", lambda h, p: server)["added"] == 3
+    db.executemany("INSERT INTO mail_summary (message_id, kind, source, confidentiality, state, created_at) VALUES "
+                    "((SELECT id FROM mail_message WHERE uid = ?), 'client', 'local', 'normal', 'pending', '2026-11-13T00:00:00Z')", [(1,), (2,), (3,)])
+    del server.messages[1]                       # the user deletes it in their own mail client
+    server.flagged = {2}                          # and flags this one for deletion
+    assert mail.sync_account(db, account, "clave-buena", lambda h, p: server) == {"status": "ok", "added": 0}
+    assert [tuple(r) for r in db.execute("SELECT uid, moved FROM mail_message ORDER BY uid")] == [(1, "trash"), (2, "trash"), (3, None)]
+    assert [tuple(r) for r in db.execute("SELECT m.uid, s.state FROM mail_message m JOIN mail_summary s ON s.message_id = m.id ORDER BY m.uid")] == [
+        (1, "done"), (2, "done"), (3, "pending")]
+    assert db.execute("SELECT flags_uid FROM mail_folder_state").fetchone()[0] == 3
+    assert any("(UID FLAGS)" in c for c in server.commands)
+    assert server.readonly is True, "re-reading the flags also does not touch the mailbox"
+
+
+def test_el_sondeo_de_banderas_da_la_vuelta_vuelve_a_vigilar(db):
+    account = mail.create_account(db, {"address": "yo@example.com", "provider": "gmail"})
+    server = FakeImap({2: message(2), 4: message(4)})
+    mail.sync_account(db, account, "clave-buena", lambda h, p: server)
+    assert db.execute("SELECT flags_uid FROM mail_folder_state").fetchone()[0] == 4
+    del server.messages[2]
+    mail.sync_account(db, account, "clave-buena", lambda h, p: server)  # sweep done: it wraps and re-checks from the oldest
+    assert db.execute("SELECT moved FROM mail_message WHERE uid = 2").fetchone()[0] == "trash"
+    assert db.execute("SELECT moved FROM mail_message WHERE uid = 4").fetchone()[0] is None
+    assert db.execute("SELECT flags_uid FROM mail_folder_state").fetchone()[0] == 4
 
 
 def test_si_el_servidor_renumera_se_vuelve_a_leer(db):

@@ -162,6 +162,9 @@ export function InboxView({ discreet }: { discreet: boolean }) {
   const scopes = [...groups.keys()];
   const shownScope = scopeTab !== ALL && groups.has(scopeTab) ? scopeTab : ALL;
   const colorOf = (scope: string) => scopeColors[scopes.indexOf(scope) % scopeColors.length];
+  // What «Seleccionar todo lo que se ve» can tick: mail that has not been moved, passing the current filters (source, scope, search).
+  const selectable = (card: Card) => card.source === 'mail' && !card.item.moved && (shownScope === ALL || scopeOf(card) === shownScope);
+  const pickAll = () => setSelected(new Set(shown.filter(selectable).map(card => card.item.id)));
   const isOpen = (key: string) => (action: CardAction) => open[action] === key;
   const showAction = (key: string) => (action: CardAction, on: boolean) => setOpen(current => ({ ...current, [action]: on ? key : current[action] === key ? undefined : current[action] }));
   const editing = (key: string) => Object.values(open).includes(key);
@@ -179,6 +182,7 @@ export function InboxView({ discreet }: { discreet: boolean }) {
         <button key={tab.state} aria-pressed={state === tab.state} onClick={() => show(tab.state)}>{tab.label}{count(tab.state)}</button>)}</div>
       <div className="inbox-actions">
         <ActionButton icon="refresh" label="Actualizar" onClick={() => void load()}/>
+        {shown.some(selectable) && <button type="button" className="button" onClick={pickAll}>Seleccionar todo lo que se ve</button>}
         <ActionButton icon="trash" label="Eliminar publicidad…" tone="danger" small onClick={() => void askAdvertising()}/>
         {selected.size > 0 && <>
           <button type="button" className="button act-delete" onClick={() => confirm(`Eliminar ${selected.size} ${selected.size === 1 ? 'correo seleccionado' : 'correos seleccionados'}`,
