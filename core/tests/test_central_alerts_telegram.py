@@ -7,7 +7,7 @@ from datetime import datetime
 import pytest
 
 from agora_core import central_alerts_approve as approval, central_alerts_telegram as bot, central_alerts_watch as watch, modules
-from agora_core import telegram_transport
+from agora_core import calls_rules, telegram_transport
 from agora_core.db import DB_NAME, connect, migrate
 from alerts_support import Central, alert, log_text, prepare
 
@@ -256,3 +256,19 @@ def test_unpair_forgets_chat_and_refs(database, monkeypatch):
     bot.unpair(database)
     assert not bot.paired(database)
     assert database.execute("SELECT telegram_ref FROM central_alert_watch").fetchone()[0] is None
+
+
+def test_daily_cap_marks_the_alert_it_stopped(database, monkeypatch):
+    setup(database, monkeypatch, alert(key="a", detail=DETAIL), alert(key="b", detail=DETAIL))
+    calls_rules.save_settings(database, {"cap": 1})
+    assert bot.notify(database, Fake(), DAY) == 1
+    assert [a["key"] for a in approval.listing(database) if a["capped"]] == ["b"]
+
+
+def test_cap_on_telegram_is_not_shown_when_the_phone_got_it(database, monkeypatch):
+    setup(database, monkeypatch)
+    database.execute("UPDATE central_alert_watch SET phone_sent = 1")
+    calls_rules.save_settings(database, {"cap": 0})
+    bot.notify(database, Fake(), DAY)
+    assert database.execute("SELECT capped_at FROM central_alert_watch").fetchone()[0] is not None
+    assert [a["capped"] for a in approval.listing(database)] == [False]  # it reached the phone through agentring

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { approveAlert, dismissAlert, getWatchedAlerts, isNoticeOnly, canApprove, settledText, canAssign, approveLabel, approveNote, approvedNote, type WatchedAlert } from '../api/central-alerts';
+import { approveAlert, dismissAlert, getWatchedAlerts, isNoticeOnly, canApprove, settledText, canAssign, approveLabel, approveNote, approvedNote, cappedNote, type WatchedAlert } from '../api/central-alerts';
 import { LoadError } from '../ui/load-state';
 import { AssignAlert } from './assign-alert';
 import { IssueVisibilityNotice } from './issue-visibility-notice';
@@ -10,6 +10,7 @@ export function CentralAlertCard({ alert, busy, onApprove, onDismiss, onFrozen, 
   const notice = isNoticeOnly(alert);
   return <li className="card inbox-card central-alert-card">
     <div className="card-head"><h3>{alert.name}</h3><span className="muted">{notice ? 'Solo aviso' : alert.screenOnly ? 'Aviso de Central' : 'Alerta crítica'}</span></div>
+    {cappedNote(alert) && <p className="fiscal-warning" role="note">{cappedNote(alert)}</p>}
     {notice ? <p className="muted">Solo es un aviso: {alert.reason ?? 'no hay destino para arreglarla'}. No se puede enviar nada por ella.</p>
       : <>
         <p className="muted">{alert.errand!.project} · {alert.errand!.repo}</p>

@@ -131,7 +131,7 @@ def notify(connection: sqlite3.Connection, transport, at: datetime | None = None
     pending = connection.execute("SELECT * FROM central_alert_watch WHERE state IN ('ready', 'notice') AND closed_at IS NULL AND screen_only = 0 AND telegram_notified_at IS NULL ORDER BY first_seen_at").fetchall()
     for row in pending:
         if calls_log.sent_today(connection, at) >= int(chosen["cap"]):
-            connection.execute("UPDATE central_alert_watch SET telegram_notified_at = ? WHERE key = ?", (now(), row["key"]))
+            connection.execute("UPDATE central_alert_watch SET telegram_notified_at = ?, capped_at = ? WHERE key = ?", (now(), now(), row["key"]))
             calls_log.record(connection, RULE, "message", "omitted", "tope diario")
             _step(connection, "aviso-telegram-omitido", row["kind"], "denied")
             continue
