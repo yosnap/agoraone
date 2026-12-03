@@ -219,7 +219,11 @@ def _answer(connection: sqlite3.Connection, transport: calls_transport.Transport
         return
     row = matched[0]
     if choice == "no":
-        approval.dismiss(connection, row["key"])
+        if not approval.dismiss(connection, row["key"]):  # approved or closed meanwhile: never «Descartada» for what went out
+            approval.log(connection, "descartada-movil", row["kind"], "denied")
+            connection.commit()
+            _reply(connection, transport, RESOLVED)
+            return
         approval.log(connection, "descartada-movil", row["kind"])
         connection.commit()
         _reply(connection, transport, "Descartada.")

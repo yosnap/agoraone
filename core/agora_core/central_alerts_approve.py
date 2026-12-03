@@ -173,19 +173,25 @@ def approve(connection: sqlite3.Connection, key: str, token: str | None, channel
             log(connection, "aprobada", row["kind"])
     if refusal:
         raise ApprovalError(refusal)
-    if errand.get("mode") in LOCAL_MODES:
-        from . import central_alerts_local
-        return central_alerts_local.run(connection, key, row["kind"], errand, runner)
-    if is_launch(errand):
-        return _launch(connection, key, row["kind"], errand, runner)
     try:
-        sent = orca_bots.send(connection, errand, runner, secrets_store, actor="user" if channel == "screen" else channel)
-    except orca_bots.UnsureSend:
-        _finish(connection, key, row["kind"], "unsure", "El envío no se pudo confirmar: míralo en Orca antes de repetirlo.", "failed")
-        raise
-    except orca_launch.OrcaError as error:
-        _finish(connection, key, row["kind"], "ready", str(error)[:200], "failed")  # nothing left yet: it can be approved again
-        raise
+        if errand.get("mode") in LOCAL_MODES:
+            from . import central_alerts_local
+            return central_alerts_local.run(connection, key, row["kind"], errand, runner)
+        if is_launch(errand):
+            return _launch(connection, key, row["kind"], errand, runner)
+        try:
+            sent = orca_bots.send(connection, errand, runner, secrets_store, actor="user" if channel == "screen" else channel)
+        except orca_bots.UnsureSend:
+            _finish(connection, key, row["kind"], "unsure", "El envío no se pudo confirmar: míralo en Orca antes de repetirlo.", "failed")
+            raise
+        except orca_launch.OrcaError as error:
+            _finish(connection, key, row["kind"], "ready", str(error)[:200], "failed")  # nothing left yet: it can be approved again
+            raise
+    except (ApprovalError, orca_launch.OrcaError):
+        raise  # its row is already finished
+    except Exception:  # noqa: BLE001 - anything unexpected after 'sending' may have gone out: never stuck, never retried blind
+        _finish(connection, key, row["kind"], "unsure", "El envío no se pudo confirmar: míralo antes de repetirlo.", "failed")
+        raise orca_bots.UnsureSend("El envío no se pudo confirmar: míralo en AgoraOne antes de repetirlo.") from None
     _finish(connection, key, row["kind"], "sent", None, "done")
     return sent
 

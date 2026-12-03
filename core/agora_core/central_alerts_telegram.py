@@ -266,6 +266,8 @@ def _decide(connection: sqlite3.Connection, row: sqlite3.Row, action: str, token
         return UNSURE
     except orca_launch.OrcaError:
         return FAILED
+    except Exception:  # noqa: BLE001 - the button always gets an answer; nothing of the error reaches Telegram
+        return FAILED
     return approval.done_text(sent)
 
 

@@ -58,8 +58,10 @@ def assign(connection: sqlite3.Connection, target, key: str, destination: str, r
         if row and row["state"] in BUSY:
             raise AssignError("Esta alerta ya se envió: no se puede asignar otra vez.", 409)
         if row:
+            # the level is read again: an alert that is now a notice never keeps the phone path of the critical one it was
             connection.execute("UPDATE central_alert_watch SET state = 'ready', reason = NULL, fingerprint = ?, errand = ?, closed_at = NULL, token_hash = NULL, token_expires_at = NULL, "
-                               "telegram_token_hash = NULL, telegram_token_expires_at = NULL WHERE key = ? AND state IN ('notice', 'ready', 'closed', 'dismissed')", (print_, json.dumps(errand, ensure_ascii=False), key))
+                               "telegram_token_hash = NULL, telegram_token_expires_at = NULL, kind = ?, name = ?, screen_only = ? WHERE key = ? AND state IN ('notice', 'ready', 'closed', 'dismissed')",
+                               (print_, json.dumps(errand, ensure_ascii=False), kind, name, 1 if notice else 0, key))
         else:
             connection.execute("INSERT INTO central_alert_watch (key, kind, name, first_seen_at, last_seen_at, state, fingerprint, errand, screen_only) VALUES (?, ?, ?, ?, ?, 'ready', ?, ?, ?)",
                                (key, kind, name, now(), now(), print_, json.dumps(errand, ensure_ascii=False), 1 if notice else 0))
