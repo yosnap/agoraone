@@ -1,3 +1,3 @@
 """Núcleo local de AgoraOne."""
 
-__version__ = "1.11.0a13"
+__version__ = "1.11.0a14"
