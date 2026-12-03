@@ -43,6 +43,10 @@ export function AgendaView({ discreet, onOpen }: { discreet: boolean; onOpen: (s
       const { first, last } = period(view.scale, view.focus);
       const found = view.mode === 'lista' ? await getAgenda(view.when) : await getAgendaRange(ymd(first), ymd(last));
       if (mine === request.current) setAgenda(found);
+      if (found.problem) {
+        const access = await getCalendarStatus().catch(() => null);
+        if (access && mine === request.current) setStatus(access);
+      }
     } catch (failure) { if (mine === request.current) setError(failure instanceof Error ? failure.message : 'No se pudo leer la agenda.'); }
   };
   const change = (next: { mode?: Mode; when?: When; scale?: Scale; focus?: Date }) => {
@@ -59,7 +63,7 @@ export function AgendaView({ discreet, onOpen }: { discreet: boolean; onOpen: (s
   if (!asked.current) { asked.current = true; void start(); void getAlerts().then(setReminders).catch(() => undefined); }
   const allow = async () => {
     setError('');
-    try { const found = await askCalendarAccess(); setStatus(found); if (found.events === 'granted') void load(); else setError((found.nativeEvents ?? found.events) === 'undetermined' ? 'Responde al aviso de macOS y vuelve a pulsar «Dar permiso».'
+    try { const found = await askCalendarAccess(true); setStatus(found); if (found.events === 'granted') void load(); else setError((found.nativeEvents ?? found.events) === 'undetermined' ? 'Responde al aviso de macOS y vuelve a pulsar «Dar permiso».'
       : 'macOS no ha dado permiso. Puedes darlo en Ajustes del Sistema › Privacidad y seguridad › Calendarios.'); }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo pedir el permiso.'); }
   };
@@ -88,9 +92,10 @@ export function AgendaView({ discreet, onOpen }: { discreet: boolean; onOpen: (s
     <div className={`agenda-layout${notices ? '' : ' alone'}`}>
       <div className="agenda-main">
         {status === null && !error ? <Loading label="Leyendo el calendario"/> : status && status.events !== 'granted' ? <article className="card">
-          <p>Conecta Google Calendar en Ajustes para ver tus eventos{isMac && nativeAccess !== 'unavailable' ? ' o da permiso para leer los calendarios de macOS' : ''}.</p>
+          <p>{status.googleReconnect ? 'Vuelve a conectar tu cuenta de Google Calendar para ver sus eventos.'
+            : `Conecta Google Calendar en Ajustes para ver tus eventos${isMac && nativeAccess !== 'unavailable' ? ' o da permiso para leer los calendarios de macOS' : ''}.`}</p>
           <div className="field-row">
-            <button type="button" className="button primary" onClick={openSettings}>Configurar calendarios</button>
+            <button type="button" className="button primary" onClick={openSettings}>{status.googleReconnect ? 'Volver a conectar' : 'Configurar calendarios'}</button>
             {isMac && nativeAccess !== 'unavailable' && <button type="button" className="button" onClick={() => void allow()}>Dar permiso</button>}
           </div>
         </article> : <>
@@ -112,6 +117,7 @@ export function AgendaView({ discreet, onOpen }: { discreet: boolean; onOpen: (s
             <h2>{title(scale, focus)}</h2>
           </div>}
           {note && <p className="ok-note" role="status">{discreet ? 'Hecho.' : note}</p>}
+          {status?.googleReconnect && <button type="button" className="button" onClick={openSettings}>Volver a conectar Google Calendar</button>}
           {adding && <EventForm discreet={discreet} onCancel={() => setAdding(false)} onDone={done => { setAdding(false); setNote(done); void load(); void getAlerts().then(setReminders).catch(() => undefined); }}/>}
           {opened && <EventDetailCard key={opened} id={opened} discreet={discreet} onClose={() => setOpened(null)}
             onChanged={done => { setOpened(null); setNote(done); void load(); }}

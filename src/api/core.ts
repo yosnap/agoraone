@@ -452,7 +452,8 @@ export const putFiscalReading = (withClaude: boolean) => core<{ withClaude: bool
 /** Calendar sources: permission, each calendar's scope and confidentiality, the agenda and
  * events or reminders created only after the user confirms them. */
 export type CalendarAccess = 'granted' | 'denied' | 'undetermined' | 'restricted' | 'write_only' | 'unavailable';
-export type CalendarStatus = { events: CalendarAccess; reminders: CalendarAccess; nativeEvents?: CalendarAccess; googleAccounts?: number };
+export type CalendarStatus = { events: CalendarAccess; reminders: CalendarAccess; nativeEvents?: CalendarAccess;
+  googleAccounts?: number; googleReconnect?: boolean };
 export type CalendarInfo = { id: string; title: string; kind: 'event' | 'reminder'; account: string; writable: boolean;
   scopeId: number | null; confidentiality: Level; hidden: boolean; source?: 'native' | 'google' };
 /** Where an item comes from, for the screen: its calendar, the account that holds it and the scope it was given. */
@@ -464,7 +465,7 @@ export type Agenda = { events: CalendarEvent[]; reminders: CalendarReminder[]; o
 export type NewEvent = { calendarId?: string | null; title: string; start: string; end: string; allDay?: boolean; location?: string | null;
   notes?: string | null; overlapOk?: boolean; inboxId?: number | null; chatId?: number | null };
 export const getCalendarStatus = () => core<CalendarStatus>('/calendar/status');
-export const askCalendarAccess = () => core<CalendarStatus>('/calendar/access', {});
+export const askCalendarAccess = (native = false) => core<CalendarStatus>(`/calendar/access${native ? '?native=true' : ''}`, {});
 export const getCalendars = () => core<{ calendars: CalendarInfo[]; problem: string | null }>('/calendar/calendars');
 export const changeCalendar = (id: string, change: { scopeId: number | null; confidentiality: Level; hidden: boolean }) =>
   core<{ ok: true }>(`/calendar/calendars/${encodeURIComponent(id)}`, change, 'PUT');
