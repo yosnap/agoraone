@@ -103,6 +103,7 @@ def notify(connection: sqlite3.Connection, transport: calls_transport.Transport,
     for row in pending:
         if calls_log.sent_today(connection, at) >= int(chosen["cap"]):
             _skip(connection, row["key"], row["kind"], "tope diario")
+            connection.execute("UPDATE central_alert_watch SET capped_at = ? WHERE key = ?", (now(), row["key"]))
             continue
         text, code = _texts(connection, row)
         if code and not _issue(connection, row["key"], code):
