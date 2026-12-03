@@ -2,8 +2,10 @@
 
 The mailbox is opened with EXAMINE (read-only) and messages are fetched with BODY.PEEK, so nothing is
 marked as read, moved or deleted. Each run takes only what is new (UIDVALIDITY + last UID), at most
-`BATCH` messages, oldest first, so a large mailbox fills in over several runs. Passwords come from the
-Keychain and never appear in errors, logs or answers.
+`BATCH` messages, oldest first, so a large mailbox fills in over several runs, and re-checks the server's
+flags of the kept messages in batches (`RECHECK`), so what the user deleted elsewhere in their own mail
+client disappears from the inbox too. Passwords come from the Keychain and never appear in errors, logs
+or answers.
 """
 
 import imaplib
@@ -23,6 +25,7 @@ FOLDER = "INBOX"
 BATCH = 200
 MANUAL_BATCH = 40  # «Leer ahora» answers within the backend's time limit; the rest comes in the background
 RESEND_BATCH = 25  # Resend asks for pauses between requests: fewer per reading
+RECHECK = 200  # kept messages whose flags each sync re-checks, oldest first; a full sweep wraps around
 # A first read of a large mailbox answers SEARCH with one very long line; imaplib's default cap is 1 MB.
 imaplib._MAXLINE = 20_000_000
 MAX_MESSAGE = 15 * 1024 * 1024
@@ -260,6 +263,15 @@ def _size_of(meta: bytes) -> int:
     return 0
 
 
+def _flags_of(meta: bytes) -> bytes | None:
+    start = meta.find(b"FLAGS ")
+    if start < 0:
+        return None
+    open_ = meta.find(b"(", start)
+    close_ = meta.find(b")", open_) if open_ >= 0 else -1
+    return meta[open_ + 1:close_] if 0 <= open_ < close_ else b""
+
+
 def _store(connection: sqlite3.Connection, account_id: int, uidvalidity: int, uid: int, raw: bytes | None, size: int, folder: str = FOLDER) -> None:
     columns = dict(message_id=None, in_reply_to=None, from_address=None, from_name=None, to_addresses="[]", cc_addresses="[]",
                    subject=None, sent_at=None, body=None, truncated=1, attachments="[]")
@@ -413,37 +425,77 @@ def _read_inbox(connection: sqlite3.Connection, account: sqlite3.Row, client, ba
         raise imaplib.IMAP4.error("la búsqueda de correos nuevos falló")
     found = sorted(int(n) for n in (data[0] or b"").split() if n.isdigit()) if data else []
     pending = [uid for uid in found if uid > last_uid][:batch]
-    if not pending:
-        return 0
-    typ, data = client.uid("FETCH", ",".join(map(str, pending)), "(UID RFC822.SIZE)")
-    if typ != "OK":
-        raise imaplib.IMAP4.error("no se pudo consultar el tamaño de los correos")
-    sizes = {uid: _size_of(meta) for meta, _ in _fetched(data) if (uid := _uid_of(meta))}
     added = 0
-    for uid in pending:
-        size = sizes.get(uid)
-        if size is None or size == 0:
-            part = f"BODY.PEEK[]<0.{MAX_MESSAGE}>"  # size unknown: never more than the limit
-        else:
-            part = "BODY.PEEK[]" if size <= MAX_MESSAGE else "BODY.PEEK[HEADER]"
-        typ, data = client.uid("FETCH", str(uid), f"(UID {part})")
+    if pending:
+        typ, data = client.uid("FETCH", ",".join(map(str, pending)), "(UID RFC822.SIZE)")
         if typ != "OK":
-            raise imaplib.IMAP4.error("el servidor no entregó un correo; se reintentará")
-        # OK without the message: it was deleted meanwhile, so it is skipped.
-        raw = next((literal for meta, literal in _fetched(data) if literal is not None and _uid_of(meta) in (uid, None)), None)
-        size = size or (len(raw) if raw is not None else 0)
+            raise imaplib.IMAP4.error("no se pudo consultar el tamaño de los correos")
+        sizes = {uid: _size_of(meta) for meta, _ in _fetched(data) if (uid := _uid_of(meta))}
+        for uid in pending:
+            size = sizes.get(uid)
+            if size is None or size == 0:
+                part = f"BODY.PEEK[]<0.{MAX_MESSAGE}>"  # size unknown: never more than the limit
+            else:
+                part = "BODY.PEEK[]" if size <= MAX_MESSAGE else "BODY.PEEK[HEADER]"
+            typ, data = client.uid("FETCH", str(uid), f"(UID {part})")
+            if typ != "OK":
+                raise imaplib.IMAP4.error("el servidor no entregó un correo; se reintentará")
+            # OK without the message: it was deleted meanwhile, so it is skipped.
+            raw = next((literal for meta, literal in _fetched(data) if literal is not None and _uid_of(meta) in (uid, None)), None)
+            size = size or (len(raw) if raw is not None else 0)
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                if raw is not None:
+                    _store(connection, account["id"], uidvalidity, uid, raw, size)
+                    added += 1
+                connection.execute("UPDATE mail_folder_state SET last_uid = ? WHERE account_id = ? AND folder = ?",
+                                   (uid, account["id"], FOLDER))
+                connection.execute("COMMIT")
+            except Exception:
+                connection.execute("ROLLBACK")
+                raise
+    _check_flags(connection, account["id"], client)
+    return added
+
+
+def _check_flags(connection: sqlite3.Connection, account_id: int, client) -> int:
+    """Reads the server flags of the kept messages in batches (UID FETCH, still read-only): what the user
+    deleted elsewhere in their mail client is marked to the trash and its pending card goes to «done», as
+    when it is removed from AgoraOne. Each sweep covers every kept UID, batch after batch, and wraps."""
+    state = connection.execute("SELECT last_uid, flags_uid FROM mail_folder_state WHERE account_id = ? AND folder = ?",
+                               (account_id, FOLDER)).fetchone()
+    if state is None or state["last_uid"] == 0:
+        return 0
+    last_uid, mark = state["last_uid"], state["flags_uid"]
+    if mark >= last_uid:  # sweep finished: start it again from the oldest kept UID
+        mark = 0
+        connection.execute("UPDATE mail_folder_state SET flags_uid = 0 WHERE account_id = ? AND folder = ?", (account_id, FOLDER))
+    uids = [row["uid"] for row in connection.execute(
+        "SELECT uid FROM mail_message WHERE account_id = ? AND folder = ? AND moved IS NULL AND uid > ? AND uid <= ? ORDER BY uid",
+        (account_id, FOLDER, mark, last_uid)).fetchall()][:RECHECK]
+    if not uids:  # a gap between kept UIDs: the mark moves over it
+        connection.execute("UPDATE mail_folder_state SET flags_uid = ? WHERE account_id = ? AND folder = ?", (last_uid, account_id, FOLDER))
+        return 0
+    typ, data = client.uid("FETCH", ",".join(map(str, uids)), "(UID FLAGS)")
+    if typ != "OK":
+        raise imaplib.IMAP4.error("no se pudo leer las marcas del servidor")
+    present = {_uid_of(meta): _flags_of(meta) for meta, _ in _fetched(data)}
+    gone = [uid for uid in uids if uid not in present or b"\\DELETED" in present[uid].upper()]
+    if gone:
         connection.execute("BEGIN IMMEDIATE")
         try:
-            if raw is not None:
-                _store(connection, account["id"], uidvalidity, uid, raw, size)
-                added += 1
-            connection.execute("UPDATE mail_folder_state SET last_uid = ? WHERE account_id = ? AND folder = ?",
-                               (uid, account["id"], FOLDER))
+            for uid in gone:
+                connection.execute("UPDATE mail_message SET moved = 'trash', moved_at = ? WHERE account_id = ? AND folder = ? AND uid = ? AND moved IS NULL",
+                                   (now(), account_id, FOLDER, uid))
+                connection.execute("UPDATE mail_summary SET state = 'done', decided_at = ? WHERE state = 'pending' AND message_id IN "
+                                   "(SELECT id FROM mail_message WHERE account_id = ? AND folder = ? AND uid = ?)",
+                                   (now(), account_id, FOLDER, uid))
             connection.execute("COMMIT")
         except Exception:
             connection.execute("ROLLBACK")
             raise
-    return added
+    connection.execute("UPDATE mail_folder_state SET flags_uid = ? WHERE account_id = ? AND folder = ?", (uids[-1], account_id, FOLDER))
+    return len(gone)
 
 
 def fetch_raw(connection: sqlite3.Connection, message_id: int, password: str | None, opener=open_imap, login=None) -> bytes:
