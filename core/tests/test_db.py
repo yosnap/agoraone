@@ -29,26 +29,6 @@ def test_permisos_privados(tmp_path):
         assert stat.S_IMODE((folder / DB_NAME).stat().st_mode) == 0o600
 
 
-def test_actualiza_una_base_que_ya_tenia_la_previsualizacion_de_google(tmp_path, monkeypatch):
-    with connect(tmp_path / DB_NAME) as database:
-        current = db.available_migrations()
-        google = next(sql for number, name, sql in current if number == 53 and name == "google_calendar")
-        with monkeypatch.context() as old:
-            old.setattr(db, "available_migrations", lambda: [m for m in current if m[0] < 45] + [(45, "google_calendar", google)])
-            migrate(database)
-        database.execute("INSERT INTO google_calendar_account VALUES (?, 'Prueba', 'cliente-ficticio', ?)", ("a" * 32, "b" * 32))
-        copied = []
-        assert migrate(database, backup_first=lambda: copied.append(database.execute(
-            "SELECT name FROM schema_migrations WHERE version = 45"
-        ).fetchone()[0])) == list(range(45, 53))
-        assert copied == ["google_calendar"]
-        assert [row["name"] for row in database.execute(
-            "SELECT name FROM schema_migrations WHERE version IN (45, 53) ORDER BY version"
-        )] == ["central_alert_watch", "google_calendar"]
-        assert database.execute("SELECT label FROM google_calendar_account").fetchone()[0] == "Prueba"
-        assert migrate(database) == []
-
-
 def test_restricciones(tmp_path):
     database = connect(tmp_path / DB_NAME)
     migrate(database)

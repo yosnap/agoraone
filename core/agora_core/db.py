@@ -93,15 +93,7 @@ def has_user_tables(connection: sqlite3.Connection) -> bool:
 def migrate(connection: sqlite3.Connection, backup_first: Callable[[], object] | None = None) -> list[int]:
     """Applies pending migrations, each in its own transaction. When the database already holds data, a
     backup is taken first; if that backup fails, nothing is migrated."""
-    versions = applied_versions(connection)
-    google_preview = connection.execute(
-        "SELECT 1 FROM schema_migrations WHERE version = 45 AND name = 'google_calendar'"
-    ).fetchone()
-    if google_preview:
-        # The Google Calendar preview used 0045 before develop assigned it to Central.
-        versions.discard(45)
-        versions.add(53)
-    pending = [m for m in available_migrations() if m[0] not in versions]
+    pending = [m for m in available_migrations() if m[0] not in applied_versions(connection)]
     if not pending:
         return []
     if backup_first and has_user_tables(connection):
@@ -113,9 +105,6 @@ def migrate(connection: sqlite3.Connection, backup_first: Callable[[], object] |
     for version, name, sql in pending:
         try:
             connection.execute("BEGIN IMMEDIATE")
-            if google_preview and version == 45:
-                # Move the record together with applying Central 0045, after the backup.
-                connection.execute("UPDATE schema_migrations SET version = 53 WHERE version = 45 AND name = 'google_calendar'")
             for statement in _statements(sql):
                 connection.execute(statement)
             connection.execute(
