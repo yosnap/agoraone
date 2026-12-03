@@ -151,11 +151,13 @@ class GoogleLogin:
             grant = google.token(client_id, client_secret, {"grant_type": "authorization_code", "code": received.pop("code"),
                                                            "redirect_uri": redirect, "code_verifier": verifier})
             primary = self.accounts.identify(grant)
-            if self._waiting(flow):
-                with self.lock:
-                    if flow.state == "waiting":
-                        self.accounts.save(flow.account, label, client_id, client_secret, grant, primary)
-                        flow.state = "connected"
+            if not self._waiting(flow):
+                return
+            self.accounts.save(flow.account, label, client_id, client_secret, grant, primary,
+                               still_waiting=lambda: self._waiting(flow))
+            with self.lock:
+                if flow.state == "waiting":
+                    flow.state = "connected"
         except Exception as error:  # noqa: BLE001 - never include an OAuth URL, payload or backend traceback
             with self.lock:
                 if flow.state == "waiting":
@@ -170,7 +172,7 @@ class GoogleLogin:
             for flow in self.flows.values():
                 if flow.account == account_id and flow.state == "waiting":
                     flow.state, flow.message = "error", "La cuenta se ha olvidado."
-            self.accounts.forget(account_id)
+        self.accounts.forget(account_id)
 
     def close(self) -> None:
         with self.lock:

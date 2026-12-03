@@ -11,13 +11,14 @@ SCOPES = (
     "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
     "https://www.googleapis.com/auth/calendar.events",
 )
+RECONNECT_MESSAGE = "Vuelve a conectar la cuenta de Google Calendar en Ajustes › Calendarios."
 
 
 class Reconnect(CalendarError):
     """The account's Google authorization is missing or can no longer be used."""
 
     def __init__(self):
-        super().__init__("Google ha rechazado el permiso. Vuelve a conectar esa cuenta en Ajustes › Calendarios.")
+        super().__init__(RECONNECT_MESSAGE)
 
 
 def _client() -> httpx.Client:
@@ -50,14 +51,15 @@ def token(client_id: str, client_secret: str | None, fields: dict[str, str]) -> 
     if client_secret:
         data["client_secret"] = client_secret
     status, result = _send("POST", TOKEN_URL, data=data)
-    if result.get("error") in ("invalid_grant", "invalid_client"):
-        if "refresh_token" in fields:
+    error = result.get("error")
+    if error in ("invalid_grant", "invalid_client"):
+        if error == "invalid_grant" and "refresh_token" in fields:
             raise Reconnect()
         raise CalendarError("Google no aceptó el permiso o las credenciales del cliente OAuth de escritorio.")
     if not 200 <= status < 300 or not isinstance(result.get("access_token"), str) or not result["access_token"]:
         raise CalendarError("Google no pudo completar la autorización del calendario.")
-    if "scope" in result and (not isinstance(result["scope"], str) or set(result["scope"].split()) != set(SCOPES)):
-        raise CalendarError("Google no concedió exactamente los permisos de calendario necesarios.")
+    if "scope" in result and (not isinstance(result["scope"], str) or not set(SCOPES).issubset(result["scope"].split())):
+        raise Reconnect()
     return result
 
 

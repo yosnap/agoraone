@@ -3,13 +3,20 @@ import json
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import closing
+from typing import Protocol
 
 from . import calendar_google_http as google, system_words
 from .calendar_google_store import GoogleStore
 from .calendar_store import CalendarError
 from .db import DB_NAME, connect
 from .engines import Secrets
+
+
+class CalendarSecrets(Secrets, Protocol):
+    def put(self, account: str, value: str) -> None: ...
+    def delete(self, account: str) -> None: ...
 
 
 def _slot(account_id: str) -> str:
@@ -26,7 +33,7 @@ def _expiry(data: dict) -> float:
 
 
 class _Session:
-    def __init__(self, account_id: str, label: str, client_id: str, secrets: Secrets):
+    def __init__(self, account_id: str, label: str, client_id: str, secrets: CalendarSecrets):
         self.client_id = client_id
         self.secrets = secrets
         self.slot = _slot(account_id)
@@ -73,11 +80,10 @@ class _Session:
                 status, result = google.calendar(method, path, self.access, **kwargs)
                 if status == 401:
                     self.until = 0
-                    if method == "GET":
-                        self._refresh()
-                        status, result = google.calendar(method, path, self.access, **kwargs)
-                        if status == 401:
-                            raise google.Reconnect()
+                    self._refresh()
+                    status, result = google.calendar(method, path, self.access, **kwargs)
+                    if status == 401:
+                        self.until = 0
                 return status, result
             except google.Reconnect:
                 self.reconnect, self.access = True, ""
@@ -85,7 +91,7 @@ class _Session:
 
 
 class GoogleAccounts:
-    def __init__(self, data_dir, secrets: Secrets):
+    def __init__(self, data_dir, secrets: CalendarSecrets):
         self.path = data_dir / DB_NAME
         self.secrets = secrets
         self.lock = threading.RLock()
@@ -102,20 +108,25 @@ class GoogleAccounts:
             session = self.sessions[account_id] = _Session(account_id, row["label"], row["client_id"], self.secrets)
         return session
 
-    def sources(self) -> list[tuple[str, GoogleStore]]:
+    def _state(self, session: _Session) -> str:
+        try:
+            return "reconnect" if session.reconnect or not self.secrets.get(session.slot) else "connected"
+        except Exception:  # noqa: BLE001
+            return "unavailable"
+
+    def sources(self) -> list[tuple[str, GoogleStore | None]]:
         with self.lock:
-            return [(row["id"], self._session(row).store) for row in self._rows()]
+            sessions = [(row["id"], self._session(row)) for row in self._rows()]
+            return [(account_id, session.store if self._state(session) == "connected" else None)
+                    for account_id, session in sessions]
 
     def list(self) -> list[dict]:
         with self.lock:
             described = []
             for row in self._rows():
                 session = self._session(row)
-                try:
-                    state = ("reconnect" if session.reconnect or not self.secrets.get(session.slot) else "connected")
-                except Exception:  # noqa: BLE001
-                    state = "unavailable"
-                described.append({"id": row["id"], "label": row["label"], "clientId": row["client_id"], "state": state})
+                described.append({"id": row["id"], "label": row["label"], "clientId": row["client_id"],
+                                  "state": self._state(session)})
             return described
 
     def identify(self, grant: dict) -> str:
@@ -127,7 +138,8 @@ class GoogleAccounts:
             raise CalendarError("Google no devolvió el calendario principal. Comprueba qué cuenta autorizaste.")
         return primary
 
-    def save(self, account_id: str | None, label: str, client_id: str, client_secret: str | None, grant: dict, primary: str) -> str:
+    def save(self, account_id: str | None, label: str, client_id: str, client_secret: str | None, grant: dict, primary: str,
+             *, still_waiting: Callable[[], bool]) -> None:
         refresh = grant.get("refresh_token")
         if not isinstance(refresh, str) or not refresh:
             raise CalendarError("Google no dio permiso para mantener la cuenta conectada. Vuelve a autorizarla.")
@@ -143,6 +155,9 @@ class GoogleAccounts:
                 raise CalendarError("Esa cuenta de Google Calendar ya está añadida. Puedes volver a conectarla desde su ficha.")
             previous = self._session(current) if current else candidate
             with previous.lock:
+                # Check after waiting for in-flight requests. Forget serializes its deletion with this write.
+                if not still_waiting():
+                    return
                 try:
                     prior = self.secrets.get(candidate.slot)
                     self.secrets.put(candidate.slot, json.dumps({"refresh_token": refresh, "client_secret": client_secret}))
@@ -155,14 +170,16 @@ class GoogleAccounts:
                     db.commit()
                 except Exception:  # noqa: BLE001
                     try:
-                        self.secrets.put(candidate.slot, prior)
+                        if prior is None:
+                            self.secrets.delete(candidate.slot)
+                        else:
+                            self.secrets.put(candidate.slot, prior)
                     except Exception:  # noqa: BLE001
                         raise _keyring_error() from None
                     raise CalendarError("No se pudo guardar esa cuenta de Google Calendar.") from None
                 if current:
                     previous.closed, previous.access = True, ""
                 self.sessions[new_id] = candidate
-        return new_id
 
     def forget(self, account_id: str) -> None:
         with self.lock, closing(connect(self.path)) as db:
@@ -172,7 +189,9 @@ class GoogleAccounts:
             session = self._session(row)
             with session.lock:
                 try:
-                    self.secrets.put(session.slot, None)
+                    self.secrets.delete(session.slot)
+                    if self.secrets.get(session.slot) is not None:
+                        raise _keyring_error()
                 except Exception:  # noqa: BLE001
                     raise _keyring_error() from None
                 session.closed, session.access = True, ""

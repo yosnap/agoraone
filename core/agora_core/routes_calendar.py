@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictBool, StrictInt
 
 from . import calendar_edit, calendar_store, chat_inbox, mail_inbox
+from .calendar_google_http import RECONNECT_MESSAGE
 from .db import DB_NAME, connect
 from .settings import Settings
 
@@ -78,20 +79,29 @@ def calendar_router(settings: Settings) -> APIRouter:
     def refuse(message: str, status: int = 422, **extra):
         return JSONResponse({"error": message, **extra}, status_code=status)
 
-    def problem_with(status: dict) -> str | None:
-        if status["events"] == "unavailable":
+    def problem_with(status: dict, resource: Literal["events", "reminders"] = "events") -> str | None:
+        permission = status[resource]
+        if permission == "granted":
+            return None
+        if resource == "reminders":
+            if permission == "unavailable":
+                return "Recordatorios no está disponible en este sistema."
+            return "AgoraOne aún no tiene permiso para Recordatorios: dáselo en Ajustes › Calendarios."
+        if status.get("googleReconnect"):
+            return RECONNECT_MESSAGE
+        if permission == "unavailable":
             return "Conecta una cuenta de Google en Ajustes › Calendarios."
-        if status["events"] != "granted":
-            return "AgoraOne aún no tiene permiso para leer tus calendarios: dáselo en Ajustes › Calendarios."
-        return None
+        return "AgoraOne aún no tiene permiso para leer tus calendarios: dáselo en Ajustes › Calendarios."
 
     @router.get("/calendar/status")
     async def status():
         return await run_in_threadpool(calendar_store.shared().status)
 
     @router.post("/calendar/access")
-    async def access():
-        return await run_in_threadpool(calendar_store.shared().request)
+    async def access(native: bool = False):
+        store = calendar_store.shared()
+        request = getattr(store, "request_native", store.request) if native else store.request
+        return await run_in_threadpool(request)
 
     @router.get("/calendar/calendars")
     async def calendars():
@@ -131,7 +141,7 @@ def calendar_router(settings: Settings) -> APIRouter:
         status = await run_in_threadpool(store.status)
         if problem := problem_with(status):
             return {"events": [], "reminders": [], "overlaps": [], "problem": problem,
-                    "unavailable": status["events"] == "unavailable"}
+                    "unavailable": status["events"] == "unavailable" and not status.get("googleReconnect", False)}
         if (first is None) != (last is None):
             return JSONResponse({"error": "Indica «from» y «to» juntos."}, status_code=422)
         try:
@@ -258,11 +268,8 @@ def calendar_router(settings: Settings) -> APIRouter:
     @router.post("/calendar/reminders", status_code=201)
     async def create_reminder(body: ReminderIn):
         store = calendar_store.shared()
-        status = (await run_in_threadpool(store.status))["reminders"]
-        if status == "unavailable":
-            return refuse("Recordatorios no está disponible aquí.", 409)
-        if status != "granted":
-            return refuse("AgoraOne aún no tiene permiso para Recordatorios: dáselo en Ajustes › Calendarios.", 409)
+        if problem := problem_with(await run_in_threadpool(store.status), "reminders"):
+            return refuse(problem, 409)
         if problem := await run_in_threadpool(origin_problem, body):
             return refuse(problem)
 

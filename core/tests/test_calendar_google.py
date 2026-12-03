@@ -1,17 +1,22 @@
 import asyncio
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
 
 from agora_core import calendar_google_http, calendar_store
 from agora_core.brain_tools import Toolbox
+from agora_core.calendar_google_accounts import GoogleAccounts
+from agora_core.calendar_google_store import _payload
 from agora_core.db import DB_NAME, connect
 from agora_core.search import VectorCache
 from test_calendar import at
-from test_calendar_google_oauth import CONFIG, HEADERS, PREFIX, conectar, escenario_google  # noqa: F401 - shared fixture
+from test_calendar_google_oauth import CONFIG, HEADERS, PREFIX, callback, conectar, escenario_google, esperar, iniciar  # noqa: F401 - shared fixture
 
 SHARED = "mismo-calendario@example.test"
 INSTANCE = "serie_20261202T090000Z"
@@ -99,7 +104,7 @@ def test_google_aisla_lecturas_escrituras_ajustes_y_olvido_entre_cuentas(escenar
     a = conectar(client, fake, "cuenta-a")
     b = conectar(client, fake, "cuenta-b", {**CONFIG, "label": "Trabajo", "clientSecret": None})
     status = _request(client, "GET", "/calendar/status").json()
-    assert status == {"events": "granted", "reminders": "unavailable", "nativeEvents": "unavailable", "googleAccounts": 2}
+    assert status == {"events": "granted", "reminders": "unavailable", "nativeEvents": "unavailable", "googleAccounts": 2, "googleReconnect": False}
     calendars = _shared(client)
     assert calendars["Personal"] != calendars["Trabajo"]
     events = {e["calendarId"]: e for e in _day(client)["events"]}
@@ -142,6 +147,7 @@ def test_google_aisla_lecturas_escrituras_ajustes_y_olvido_entre_cuentas(escenar
     n = len(fake.requests)
     assert _request(client, "POST", f"{PREFIX}/accounts/{a['id']}/forget", json={}).json() == {"ok": True}
     assert len(fake.requests) == n and set(secrets.saved) == {f"google-calendar:{b['id']}"}
+    assert secrets.deleted == [f"google-calendar:{a['id']}"]
     assert _request(client, "GET", "/calendar/event", params={"id": a_event}).status_code == 404
     assert _request(client, "GET", "/calendar/event", params={"id": b_event}).json()["title"] == "Título de cuenta-b"
     assert _request(client, "DELETE", "/calendar/event", params={"id": b_event}).status_code == 405
@@ -252,6 +258,89 @@ def test_google_permiso_revocado_en_una_cuenta_no_impide_leer_la_otra(escenario_
     assert "Vuelve a conectar" in agenda["problem"]
     accounts = _request(client, "GET", PREFIX + "/accounts").json()["accounts"]
     assert {a["label"]: a["state"] for a in accounts} == {"Personal": "reconnect", "Trabajo": "connected"}
+    assert _request(client, "GET", "/calendar/status").json()["googleAccounts"] == 1
+    assert "Vuelve a conectar" in _day(client)["problem"]
+
+
+@pytest.mark.parametrize("reason", ["sin_secreto", "permiso_revocado", "ambito_retirado"])
+def test_google_ofrece_reconectar_si_no_queda_ninguna_cuenta_activa(escenario_google, reason):
+    client, fake, secrets, _ = escenario_google
+    fake.calendar = Calendarios()
+    account = conectar(client, fake, "cuenta-a")
+    if reason == "sin_secreto":
+        secrets.delete(f"google-calendar:{account['id']}")
+    elif reason == "permiso_revocado":
+        fake.refresh_denied.add("cuenta-a")
+        _day(client)
+    else:
+        fake.refresh_scopes["cuenta-a"] = calendar_google_http.SCOPES[:1]
+        _day(client)
+
+    status = _request(client, "GET", "/calendar/status").json()
+    assert status["events"] == "unavailable" and status["googleAccounts"] == 0 and status["googleReconnect"]
+    assert "Vuelve a conectar" in _day(client)["problem"]
+    assert _day(client)["unavailable"] is False
+    assert _request(client, "GET", PREFIX + "/accounts").json()["accounts"][0]["state"] == "reconnect"
+    reminder = _request(client, "POST", "/calendar/reminders", json={"title": "Prueba"})
+    assert reminder.status_code == 409 and "Recordatorios" in reminder.json()["error"]
+    assert "Google" not in reminder.json()["error"]
+
+
+@pytest.mark.parametrize("forget", [False, True], ids=["reconectar", "olvidar-durante-la-reconexion"])
+def test_sondear_google_no_espera_a_la_lectura_que_bloquea_la_cuenta(escenario_google, monkeypatch, forget):
+    client, fake, secrets, _ = escenario_google
+    google = Calendarios()
+    fake.calendar = google
+    account = conectar(client, fake, "cuenta-a")
+    reading, saving, release = threading.Event(), threading.Event(), threading.Event()
+    original_save = GoogleAccounts.save
+
+    def slow_calendar(request, account_code):
+        if "/events" in request.url.path and not reading.is_set():
+            reading.set()
+            assert release.wait(10)
+        return google(request, account_code)
+
+    def watch_save(self, *args, **kwargs):
+        saving.set()
+        return original_save(self, *args, **kwargs)
+
+    fake.calendar = slow_calendar
+    monkeypatch.setattr(GoogleAccounts, "save", watch_save)
+    with ThreadPoolExecutor(max_workers=4) as threads:
+        pending_read = threads.submit(_day, client)
+        try:
+            assert reading.wait(3)
+            flow, auth = iniciar(client, fake, {**CONFIG, "accountId": account["id"]})
+            assert callback(auth, code="cuenta-a").status_code == 200 and saving.wait(3)
+            poll = threads.submit(_request, client, "GET", PREFIX + "/connect/" + flow)
+            assert poll.result(timeout=2).json()["state"] == "waiting"
+            if forget:
+                deletion = threads.submit(_request, client, "POST", f"{PREFIX}/accounts/{account['id']}/forget", json={})
+                until_forgotten = threads.submit(esperar, client, flow)
+                assert until_forgotten.result(timeout=2)["state"] == "error"
+                assert not deletion.done(), "el borrado aún espera a la lectura"
+        finally:
+            release.set()
+        pending_read.result(timeout=5)
+        if forget:
+            assert deletion.result(timeout=5).json() == {"ok": True}
+            assert not secrets.saved
+            assert _request(client, "GET", PREFIX + "/accounts").json()["accounts"] == []
+        else:
+            assert esperar(client, flow)["state"] == "connected"
+
+
+def test_google_guarda_fechas_de_dia_entero_segun_europa_madrid():
+    class FechaEnMadrid(datetime):
+        def astimezone(self, tz=None):
+            return super().astimezone(tz or ZoneInfo("Europe/Madrid"))
+
+    start = FechaEnMadrid(2026, 12, 3, 23, tzinfo=UTC)
+    end = FechaEnMadrid(2026, 12, 5, 23, tzinfo=UTC)
+    payload = _payload("Prueba", start, end, True, None, None)
+    assert payload["start"] == {"date": "2026-12-04"}
+    assert payload["end"] == {"date": "2026-12-06"}
 
 
 def test_una_revision_de_google_no_autoriza_un_evento_identico_de_otra_cuenta(escenario_google):
@@ -295,3 +384,23 @@ def test_fuente_compuesta_conserva_los_ids_y_recordatorios_de_eventkit():
     assert [c["id"] for c in combined.calendars()] == ["trabajo", "medico", "google:" + "1" * 32 + ":uno"]
     assert combined.detail("e3")["title"] == "Dentista"
     assert combined.reminders(datetime.now().astimezone() + timedelta(days=1))[0]["id"] == "r1"
+
+
+def test_pedir_acceso_para_google_no_abre_el_aviso_de_eventkit():
+    from agora_core.calendar_composite import CompositeStore
+
+    class EventKitDePrueba(calendar_store.FakeStore):
+        called = False
+
+        def request(self):
+            self.called = True
+            return self.status()
+
+    native = EventKitDePrueba(status="undetermined")
+    combined = CompositeStore(native, lambda: [("1" * 32, calendar_store.FakeStore())])
+    assert combined.request()["events"] == "granted" and not native.called
+    combined.request_native()
+    assert native.called, "el botón explícito sigue pudiendo pedir el permiso de macOS"
+    unavailable = EventKitDePrueba(status="unavailable")
+    CompositeStore(unavailable, lambda: []).request()
+    assert not unavailable.called

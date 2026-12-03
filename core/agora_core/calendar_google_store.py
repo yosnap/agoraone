@@ -65,8 +65,8 @@ def _payload(title, start, end, all_day, location, notes, *, previous_all_day: b
     begins: dict[str, str | None]
     ends: dict[str, str | None]
     if all_day:
-        first = start.date()
-        last = max(end.date(), first + timedelta(days=1))
+        first = start.astimezone().date()
+        last = max(end.astimezone().date(), first + timedelta(days=1))
         begins, ends = {"date": first.isoformat()}, {"date": last.isoformat()}
     else:
         begins, ends = {"dateTime": start.isoformat()}, {"dateTime": end.isoformat()}
@@ -98,7 +98,7 @@ class GoogleStore:
         if status == 412 and method == "PATCH":
             raise StaleEvent(_STALE)
         if status == 401:
-            raise Reconnect()
+            raise CalendarError("Google Calendar no aceptó la autorización. Vuelve a intentarlo.")
         errors = data.get("error", {})
         reasons = errors.get("errors", []) if isinstance(errors, dict) else []
         limited = isinstance(reasons, list) and any(isinstance(reason, dict) and reason.get("reason") in

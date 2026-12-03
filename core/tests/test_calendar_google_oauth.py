@@ -25,6 +25,7 @@ PREFIX = "/calendar/google"
 class Credenciales:
     def __init__(self):
         self.saved = {}
+        self.deleted = []
 
     def get(self, name):
         return self.saved.get(name)
@@ -35,12 +36,17 @@ class Credenciales:
         else:
             self.saved[name] = value
 
+    def delete(self, name):
+        self.deleted.append(name)
+        self.saved.pop(name, None)
+
 
 class GoogleDePrueba:
     def __init__(self):
         self.browser = []
         self.requests = []
         self.refresh_denied = set()
+        self.refresh_scopes = {}
         self.expiry = 1
         self.calendar = self.calendar_list
 
@@ -55,8 +61,9 @@ class GoogleDePrueba:
             account = body.get("code") if body["grant_type"] == "authorization_code" else body["refresh_token"].removeprefix("refresco-")
             if body["grant_type"] == "refresh_token" and account in self.refresh_denied:
                 return httpx.Response(400, json={"error": "invalid_grant"})
+            scopes = self.refresh_scopes.get(account, calendar_google_http.SCOPES) if "refresh_token" in body else calendar_google_http.SCOPES
             return httpx.Response(200, json={"access_token": f"acceso-{account}", "refresh_token": f"refresco-{account}",
-                                            "expires_in": self.expiry, "scope": " ".join(calendar_google_http.SCOPES)})
+                                            "expires_in": self.expiry, "scope": " ".join(scopes)})
         assert request.url.host == "www.googleapis.com"
         bearer = request.headers["Authorization"]
         assert bearer.startswith("Bearer acceso-")
