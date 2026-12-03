@@ -24,6 +24,7 @@ from pathlib import Path
 
 from .db import now, transaction
 from .fiscal import MAX_FILE, SUFFIXES, media_type
+from .system_words import HERE
 
 INBOX = "Recibos por revisar"
 
@@ -63,7 +64,7 @@ def lan_address() -> str:
         probe.connect(("192.0.2.1", 9))  # documentation address: only picks the outgoing interface
         address = probe.getsockname()[0]
     except OSError as error:
-        raise UploadError("Este Mac no está conectado a ninguna red.") from error
+        raise UploadError(f"{HERE.capitalize()} no está conectado a ninguna red.") from error
     finally:
         probe.close()
     if not ipaddress.ip_address(address).is_private:
@@ -214,7 +215,7 @@ def open_window(store, address: str | None = None, seconds: int = OPEN_SECONDS) 
                     self._send(415, f"<p>{html.escape(str(error))}</p>")
                     return
                 except Exception:  # noqa: BLE001 - the phone gets a plain answer and the link stays usable
-                    self._send(500, "<p>No se pudo guardar en el Mac. Inténtalo otra vez.</p>")
+                    self._send(500, f"<p>No se pudo guardar en el {MACHINE}. Inténtalo otra vez.</p>")
                     return
                 with window.lock:
                     window.received = received
