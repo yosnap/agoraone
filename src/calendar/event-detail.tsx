@@ -10,17 +10,17 @@ const when = (detail: EventDetail) => detail.allDay
   ? new Date(detail.start).toLocaleDateString('es-ES', { dateStyle: 'full' })
   : `${new Date(detail.start).toLocaleDateString('es-ES', { dateStyle: 'full' })}, ${hourMinute(detail.start)}–${hourMinute(detail.end)}`;
 
-export function EventSaveActions({ hasGuests, overlapping, busy, ready, onSaveAnyway, onCancel }: {
-  hasGuests: boolean; overlapping: boolean; busy: boolean; ready: boolean;
+export function EventSaveActions({ hasGuests, overlapping, busy, hasTitle, hasDates, onSaveAnyway, onCancel }: {
+  hasGuests: boolean; overlapping: boolean; busy: boolean; hasTitle: boolean; hasDates: boolean;
   onSaveAnyway: () => void; onCancel: () => void;
 }) {
   const notice = useId();
   return <>
     {hasGuests && <p id={notice} className="muted">Tiene invitados: tu calendario les avisará del cambio.</p>}
     <div className="field-row">
-      {overlapping ? <button type="button" className="button primary" disabled={busy || !ready}
+      {overlapping ? <button type="button" className="button primary" disabled={busy || !hasTitle || !hasDates}
         aria-describedby={hasGuests ? notice : undefined} onClick={onSaveAnyway}>Guardar de todos modos</button>
-        : <button type="submit" className="button primary" disabled={busy || !ready}
+        : <button type="submit" className="button primary" disabled={busy || !hasTitle}
           aria-describedby={hasGuests ? notice : undefined}>{busy ? 'Guardando…' : 'Guardar los cambios'}</button>}
       <button type="button" className="button" disabled={busy} onClick={onCancel}>Cancelar</button>
     </div>
@@ -95,7 +95,7 @@ export function EventDetailCard({ id, discreet, onClose, onChanged, onRecord }: 
       {clashes && <div className="calendar-clash" role="alert"><strong>Se solapa con:</strong>
         <ul>{clashes.map((c, i) => <li key={i}>{c.title} · {hourMinute(c.start)}–{hourMinute(c.end)}</li>)}</ul></div>}
       <EventSaveActions hasGuests={detail.attendees.some(p => !p.me)} overlapping={clashes !== null} busy={busy}
-        ready={Boolean(form.title.trim() && form.start && form.end)} onSaveAnyway={() => void save(true)}
+        hasTitle={Boolean(form.title.trim())} hasDates={Boolean(form.start && form.end)} onSaveAnyway={() => void save(true)}
         onCancel={() => { setForm(null); setClashes(null); }}/>
     </form>}
     {error && <LoadError message={error}/>}

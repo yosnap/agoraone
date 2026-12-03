@@ -5,8 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { EventSaveActions } from './event-detail';
 
 const noop = () => undefined;
-const render = (hasGuests: boolean, overlapping: boolean) => renderToStaticMarkup(createElement(EventSaveActions, {
-  hasGuests, overlapping, busy: false, ready: true, onSaveAnyway: noop, onCancel: noop,
+const render = (hasGuests: boolean, overlapping: boolean, hasDates = true) => renderToStaticMarkup(createElement(EventSaveActions, {
+  hasGuests, overlapping, busy: false, hasTitle: true, hasDates, onSaveAnyway: noop, onCancel: noop,
 }));
 
 test('el aviso a invitados precede a la confirmación de guardar, también con solapes', () => {
@@ -19,4 +19,10 @@ test('el aviso a invitados precede a la confirmación de guardar, también con s
     assert.equal(markup.match(/Tiene invitados/g)?.length, 1);
     assert.doesNotMatch(render(false, overlapping), /Tiene invitados|aria-describedby/);
   }
+});
+
+test('sin fecha, el botón de envío sigue habilitado para la validación del formulario', () => {
+  assert.match(render(true, false, false), /<button type="submit"[^>]*>Guardar los cambios<\/button>/);
+  assert.doesNotMatch(render(true, false, false), /<button type="submit"[^>]*disabled/);
+  assert.match(render(true, true, false), /<button type="button"[^>]*disabled[^>]*>Guardar de todos modos<\/button>/);
 });
