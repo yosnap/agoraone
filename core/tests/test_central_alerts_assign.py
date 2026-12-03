@@ -169,3 +169,14 @@ def test_vscode_failing_to_open_leaves_the_alert_ready(database, monkeypatch, tm
     with pytest.raises(approval.ApprovalError, match="error"):
         approval.approve(database, "ssl-soon-x", None, "screen", lambda argv, **k: subprocess.CompletedProcess(argv, 1, "", "boom"), seen=shown["fingerprint"])
     assert database.execute("SELECT state FROM central_alert_watch WHERE key = 'ssl-soon-x'").fetchone()[0] == "ready"
+
+
+def test_reassigning_an_alert_that_became_a_notice_keeps_it_on_the_screen(database, monkeypatch):
+    orca = start(database, monkeypatch)
+    database.execute("INSERT INTO central_alert_watch (key, kind, name, first_seen_at, last_seen_at, state, closed_at, screen_only) "
+                     "VALUES ('ssl-soon-x', 'ssl', 'antes', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', 'closed', '2026-12-01T00:00:00Z', 0)")
+    database.commit()
+    assigning.assign(database, object(), "ssl-soon-x", f"bot:{orca_launch_bot(orca)}", orca)
+    row = database.execute("SELECT screen_only, name, state FROM central_alert_watch WHERE key = 'ssl-soon-x'").fetchone()
+    assert row["screen_only"] == 1 and row["name"] == "Certificado de Web Uno" and row["state"] == "ready"
+    assert approval.issue_token(database, "ssl-soon-x") is None and approval.issue_token(database, "ssl-soon-x", "telegram") is None

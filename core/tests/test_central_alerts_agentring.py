@@ -288,3 +288,13 @@ def test_an_error_while_answering_neither_stalls_the_queue_nor_recounts(database
     assert phone.handle_replies(database, transport, orca) == 0  # not processed twice
     reply(database, transport, f"sí {code}", orca)
     assert len(sends(orca)) == 1
+
+
+def test_no_after_the_screen_approved_it_never_says_discarded(database, monkeypatch):
+    orca = setup(database, monkeypatch)
+    transport = calls_transport.FakeTransport()
+    phone.notify(database, transport, DAY)
+    code = code_of(transport)
+    monkeypatch.setattr(approval, "dismiss", lambda connection, key: False)  # approved or closed meanwhile
+    reply(database, transport, f"No {code}", orca)
+    assert transport.messages[-1] == phone.RESOLVED

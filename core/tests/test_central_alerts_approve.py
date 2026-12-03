@@ -243,3 +243,16 @@ def test_two_approvals_at_once_send_only_once(database, monkeypatch, tmp_path):
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert sorted(outcomes) == ["refused", "sent"] and len(calls) == 1
+
+
+def test_an_unexpected_error_after_sending_started_never_leaves_it_stuck(database, monkeypatch):
+    import subprocess
+    ready(database, monkeypatch)
+
+    def broken(*args, **kwargs):
+        raise subprocess.TimeoutExpired("orca", 30)
+    monkeypatch.setattr(orca_bots, "send", broken)
+    with pytest.raises(orca_bots.UnsureSend):
+        approval.approve(database, "web-down-x", None, "screen", None, seen=seen(database, "web-down-x"))
+    row = database.execute("SELECT state, reason FROM central_alert_watch").fetchone()
+    assert row["state"] == "unsure" and "confirmar" in row["reason"]
