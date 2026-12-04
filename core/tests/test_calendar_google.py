@@ -1,6 +1,7 @@
 import asyncio
 import json
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
@@ -9,14 +10,14 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 
-from agora_core import calendar_google_http, calendar_store
+from agora_core import calendar_google_accounts, calendar_google_http, calendar_store
 from agora_core.brain_tools import Toolbox
 from agora_core.calendar_google_accounts import GoogleAccounts
 from agora_core.calendar_google_store import _payload
 from agora_core.db import DB_NAME, connect
 from agora_core.search import VectorCache
 from test_calendar import at
-from test_calendar_google_oauth import CONFIG, HEADERS, PREFIX, callback, conectar, escenario_google, esperar, iniciar  # noqa: F401 - shared fixture
+from test_calendar_google_oauth import CLIENT, CONFIG, HEADERS, PREFIX, callback, conectar, escenario_google, esperar, iniciar  # noqa: F401 - shared fixture
 
 SHARED = "mismo-calendario@example.test"
 INSTANCE = "serie_20261202T090000Z"
@@ -263,8 +264,9 @@ def test_google_permiso_revocado_en_una_cuenta_no_impide_leer_la_otra(escenario_
 
 
 @pytest.mark.parametrize("reason", ["sin_secreto", "permiso_revocado", "ambito_retirado"])
-def test_google_ofrece_reconectar_si_no_queda_ninguna_cuenta_activa(escenario_google, reason):
+def test_google_ofrece_reconectar_si_no_queda_ninguna_cuenta_activa(escenario_google, monkeypatch, reason):
     client, fake, secrets, _ = escenario_google
+    monkeypatch.setattr(calendar_google_accounts, "SECRET_CACHE_SECONDS", 0)  # el borrado ocurre fuera de AgoraOne
     fake.calendar = Calendarios()
     account = conectar(client, fake, "cuenta-a")
     if reason == "sin_secreto":
@@ -404,3 +406,70 @@ def test_pedir_acceso_para_google_no_abre_el_aviso_de_eventkit():
     unavailable = EventKitDePrueba(status="unavailable")
     CompositeStore(unavailable, lambda: []).request()
     assert not unavailable.called
+
+
+class _AlmacenContado:
+    def __init__(self, secrets):
+        self.secrets, self.reads = secrets, 0
+
+    def get(self, name):
+        self.reads += 1
+        return self.secrets.get(name)
+
+    def put(self, name, value):
+        self.secrets.put(name, value)
+
+    def delete(self, name):
+        self.secrets.delete(name)
+
+
+GRANT = {"access_token": "acceso-nuevo", "refresh_token": "refresco-nuevo"}
+
+
+def test_google_no_repite_la_lectura_del_llavero_y_la_actualiza_al_guardar_u_olvidar(escenario_google):
+    client, fake, secrets, settings = escenario_google
+    fake.calendar = Calendarios()
+    account = conectar(client, fake, "cuenta-a")
+    contado = _AlmacenContado(secrets)
+    accounts = GoogleAccounts(settings.data_dir, contado)
+    assert [accounts.list()[0]["state"] for _ in range(3)] == ["connected"] * 3
+    assert accounts.sources()[0][1] is not None and contado.reads == 1
+    accounts.forget(account["id"])
+    assert accounts.list() == [] and contado.reads == 2  # el olvido solo comprueba que el secreto ya no está
+    assert not accounts.secret_cache
+    accounts.save(None, "Otra", CLIENT, None, GRANT, "b" * 32, still_waiting=lambda: True)
+    before = contado.reads
+    assert [accounts.list()[0]["state"] for _ in range(3)] == ["connected"] * 3
+    assert contado.reads == before + 1
+    secrets.delete(f"google-calendar:{accounts.list()[0]['id']}")  # borrado fuera de AgoraOne
+    accounts.forget(accounts.list()[0]["id"])
+    assert accounts.list() == []
+
+
+@pytest.mark.parametrize("operation", ["save", "forget"])
+def test_google_no_bloquea_el_estado_mientras_una_sesion_espera_a_la_red(escenario_google, operation):
+    client, fake, secrets, settings = escenario_google
+    fake.calendar = Calendarios()
+    account = conectar(client, fake, "cuenta-a")
+    accounts = GoogleAccounts(settings.data_dir, secrets)
+    row = accounts._rows()[0]
+    session = accounts._session(row)
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        session.lock.acquire()  # una petición de red en curso
+        try:
+            if operation == "save":
+                pending = threads.submit(accounts.save, account["id"], "Personal", CLIENT, None, GRANT, row["primary_key"],
+                                         still_waiting=lambda: True)
+            else:
+                pending = threads.submit(accounts.forget, account["id"])
+            time.sleep(0.3)  # la operación ya está esperando a la sesión ocupada
+            for _ in range(3):
+                begun = time.monotonic()
+                assert accounts.list()[0]["state"] == "connected"
+                assert accounts.sources()[0][1] is not None
+                assert time.monotonic() - begun < 0.5
+            assert not pending.done(), "la operación espera a la petición en curso"
+        finally:
+            session.lock.release()
+        pending.result(timeout=5)
+    assert (accounts.list() == []) is (operation == "forget")

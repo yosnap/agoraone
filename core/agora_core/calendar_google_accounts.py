@@ -19,6 +19,10 @@ class CalendarSecrets(Secrets, Protocol):
     def delete(self, account: str) -> None: ...
 
 
+# How long a "has a stored secret" answer is reused, so changes made outside AgoraOne are still noticed.
+SECRET_CACHE_SECONDS = 60
+
+
 def _slot(account_id: str) -> str:
     return f"google-calendar:{account_id}"
 
@@ -41,6 +45,7 @@ class _Session:
         self.store = GoogleStore(account_id, label, self.request)
         self.closed = False
         self.reconnect = False
+        self.on_reconnect: Callable[[str], None] | None = None
         self.access = ""
         self.until = 0.0
 
@@ -87,6 +92,8 @@ class _Session:
                 return status, result
             except google.Reconnect:
                 self.reconnect, self.access = True, ""
+                if self.on_reconnect:
+                    self.on_reconnect(self.slot)
                 raise
 
 
@@ -95,7 +102,13 @@ class GoogleAccounts:
         self.path = data_dir / DB_NAME
         self.secrets = secrets
         self.lock = threading.RLock()
+        # `lock` guards only the in-memory metadata below. It is never held while waiting for a session
+        # (which may be in a network request) or for the keyring. `write_lock` serializes the short
+        # secret+database writes of save and forget and is always taken after a session lock.
+        self.write_lock = threading.Lock()
         self.sessions: dict[str, _Session] = {}
+        self.secret_cache: dict[str, tuple[bool, float]] = {}  # slot -> (has a stored secret, expiry); never the secret itself
+        self.epoch = 0
 
     def _rows(self) -> list:
         with closing(connect(self.path)) as db:
@@ -106,28 +119,42 @@ class GoogleAccounts:
         session = self.sessions.get(account_id)
         if session is None:
             session = self.sessions[account_id] = _Session(account_id, row["label"], row["client_id"], self.secrets)
+            session.on_reconnect = self._drop_cached
         return session
+
+    def _drop_cached(self, slot: str) -> None:
+        with self.lock:
+            self.secret_cache.pop(slot, None)
+            self.epoch += 1
+
+    def _has_secret(self, slot: str) -> bool:
+        with self.lock:
+            cached, epoch = self.secret_cache.get(slot), self.epoch
+        if cached is not None and time.monotonic() < cached[1]:
+            return cached[0]
+        present = bool(self.secrets.get(slot))
+        with self.lock:
+            if self.epoch == epoch:  # a write during the lookup makes this answer stale
+                self.secret_cache[slot] = (present, time.monotonic() + SECRET_CACHE_SECONDS)
+        return present
 
     def _state(self, session: _Session) -> str:
         try:
-            return "reconnect" if session.reconnect or not self.secrets.get(session.slot) else "connected"
+            return "reconnect" if session.reconnect or not self._has_secret(session.slot) else "connected"
         except Exception:  # noqa: BLE001
             return "unavailable"
 
-    def sources(self) -> list[tuple[str, GoogleStore | None]]:
+    def _known(self) -> list[tuple]:
         with self.lock:
-            sessions = [(row["id"], self._session(row)) for row in self._rows()]
-            return [(account_id, session.store if self._state(session) == "connected" else None)
-                    for account_id, session in sessions]
+            return [(row, self._session(row)) for row in self._rows()]
+
+    def sources(self) -> list[tuple[str, GoogleStore | None]]:
+        return [(row["id"], session.store if self._state(session) == "connected" else None)
+                for row, session in self._known()]
 
     def list(self) -> list[dict]:
-        with self.lock:
-            described = []
-            for row in self._rows():
-                session = self._session(row)
-                described.append({"id": row["id"], "label": row["label"], "clientId": row["client_id"],
-                                  "state": self._state(session)})
-            return described
+        return [{"id": row["id"], "label": row["label"], "clientId": row["client_id"], "state": self._state(session)}
+                for row, session in self._known()]
 
     def identify(self, grant: dict) -> str:
         # The grant identifies the account through its primary calendar, using only Calendar scopes.
@@ -145,57 +172,87 @@ class GoogleAccounts:
             raise CalendarError("Google no dio permiso para mantener la cuenta conectada. Vuelve a autorizarla.")
         new_id = account_id or uuid.uuid4().hex
         candidate = _Session(new_id, label, client_id, self.secrets)
+        candidate.on_reconnect = self._drop_cached
         candidate.access, candidate.until = grant["access_token"], _expiry(grant)
 
-        with self.lock, closing(connect(self.path)) as db:
-            current = db.execute("SELECT id, label, client_id, primary_key FROM google_calendar_account WHERE id = ?", (new_id,)).fetchone()
-            if account_id and (current is None or current["primary_key"] != primary):
-                raise CalendarError("Autoriza la misma cuenta de Google que quieres volver a conectar.")
-            if db.execute("SELECT 1 FROM google_calendar_account WHERE primary_key = ? AND id <> ?", (primary, new_id)).fetchone():
-                raise CalendarError("Esa cuenta de Google Calendar ya está añadida. Puedes volver a conectarla desde su ficha.")
-            previous = self._session(current) if current else candidate
-            with previous.lock:
-                # Check after waiting for in-flight requests. Forget serializes its deletion with this write.
-                if not still_waiting():
-                    return
-                try:
-                    prior = self.secrets.get(candidate.slot)
-                    self.secrets.put(candidate.slot, json.dumps({"refresh_token": refresh, "client_secret": client_secret}))
-                except Exception:  # noqa: BLE001
-                    raise _keyring_error() from None
-                try:
-                    db.execute("INSERT INTO google_calendar_account (id, label, client_id, primary_key) VALUES (?, ?, ?, ?) "
-                               "ON CONFLICT(id) DO UPDATE SET label = excluded.label, client_id = excluded.client_id",
-                               (new_id, label, client_id, primary))
-                    db.commit()
-                except Exception:  # noqa: BLE001
-                    try:
-                        if prior is None:
-                            self.secrets.delete(candidate.slot)
-                        else:
-                            self.secrets.put(candidate.slot, prior)
-                    except Exception:  # noqa: BLE001
-                        raise _keyring_error() from None
-                    raise CalendarError("No se pudo guardar esa cuenta de Google Calendar.") from None
-                if current:
-                    previous.closed, previous.access = True, ""
-                self.sessions[new_id] = candidate
+        while True:
+            with self.lock:
+                current = self._row(new_id)
+                if account_id and (current is None or current["primary_key"] != primary):
+                    raise CalendarError("Autoriza la misma cuenta de Google que quieres volver a conectar.")
+                previous = self._session(current) if current else candidate
+            with previous.lock:  # waits for in-flight requests without holding the metadata lock
+                if previous.closed and previous is not candidate:
+                    continue  # replaced or forgotten while waiting: look the account up again
+                with self.write_lock, closing(connect(self.path)) as db:
+                    current = db.execute("SELECT id, label, client_id, primary_key FROM google_calendar_account WHERE id = ?", (new_id,)).fetchone()
+                    if account_id and (current is None or current["primary_key"] != primary):
+                        raise CalendarError("Autoriza la misma cuenta de Google que quieres volver a conectar.")
+                    if db.execute("SELECT 1 FROM google_calendar_account WHERE primary_key = ? AND id <> ?", (primary, new_id)).fetchone():
+                        raise CalendarError("Esa cuenta de Google Calendar ya está añadida. Puedes volver a conectarla desde su ficha.")
+                    # Check after waiting for in-flight requests. Forget serializes its deletion with this write.
+                    if not still_waiting():
+                        return
+                    self._write_account(db, candidate, current, previous, new_id, label, client_id, primary, put_secret=lambda: self.secrets.put(candidate.slot, json.dumps({"refresh_token": refresh, "client_secret": client_secret})))
+                return
+
+    def _row(self, account_id: str):
+        with closing(connect(self.path)) as db:
+            return db.execute("SELECT id, label, client_id, primary_key FROM google_calendar_account WHERE id = ?", (account_id,)).fetchone()
+
+    def _write_account(self, db, candidate, current, previous, new_id, label, client_id, primary, *, put_secret) -> None:
+        try:
+            prior = self.secrets.get(candidate.slot)
+            put_secret()
+        except Exception:  # noqa: BLE001
+            self._drop_cached(candidate.slot)
+            raise _keyring_error() from None
+        self._drop_cached(candidate.slot)
+        try:
+            db.execute("INSERT INTO google_calendar_account (id, label, client_id, primary_key) VALUES (?, ?, ?, ?) "
+                       "ON CONFLICT(id) DO UPDATE SET label = excluded.label, client_id = excluded.client_id",
+                       (new_id, label, client_id, primary))
+            db.commit()
+        except Exception:  # noqa: BLE001
+            try:
+                if prior is None:
+                    self.secrets.delete(candidate.slot)
+                else:
+                    self.secrets.put(candidate.slot, prior)
+            except Exception:  # noqa: BLE001
+                raise _keyring_error() from None
+            finally:
+                self._drop_cached(candidate.slot)
+            raise CalendarError("No se pudo guardar esa cuenta de Google Calendar.") from None
+        if current:
+            previous.closed, previous.access = True, ""
+        with self.lock:
+            self.sessions[new_id] = candidate
 
     def forget(self, account_id: str) -> None:
-        with self.lock, closing(connect(self.path)) as db:
-            row = db.execute("SELECT id, label, client_id FROM google_calendar_account WHERE id = ?", (account_id,)).fetchone()
-            if row is None:
-                return
-            session = self._session(row)
-            with session.lock:
-                try:
-                    self.secrets.delete(session.slot)
-                    if self.secrets.get(session.slot) is not None:
-                        raise _keyring_error()
-                except Exception:  # noqa: BLE001
-                    raise _keyring_error() from None
-                session.closed, session.access = True, ""
-                db.execute("DELETE FROM google_calendar_account WHERE id = ?", (account_id,))
-                # Privacy choices stay scoped to the old account ID, which is not reused.
-                db.commit()
-            self.sessions.pop(account_id, None)
+        while True:
+            with self.lock:
+                row = self._row(account_id)
+                if row is None:
+                    return
+                session = self._session(row)
+            with session.lock:  # waits for in-flight requests without holding the metadata lock
+                if session.closed:
+                    continue  # replaced by a newer connection: forget that one
+                with self.write_lock, closing(connect(self.path)) as db:
+                    try:
+                        self.secrets.delete(session.slot)
+                        if self.secrets.get(session.slot) is not None:
+                            raise _keyring_error()
+                    except Exception:  # noqa: BLE001
+                        self._drop_cached(session.slot)
+                        raise _keyring_error() from None
+                    self._drop_cached(session.slot)
+                    session.closed, session.access = True, ""
+                    db.execute("DELETE FROM google_calendar_account WHERE id = ?", (account_id,))
+                    # Privacy choices stay scoped to the old account ID, which is not reused.
+                    db.commit()
+            with self.lock:
+                if self.sessions.get(account_id) is session:
+                    del self.sessions[account_id]
+            return
