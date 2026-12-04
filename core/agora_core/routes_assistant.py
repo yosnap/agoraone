@@ -41,12 +41,17 @@ class KeychainSecrets:
         import keyring
 
         if value is None:
-            try:
-                keyring.delete_password("AgoraOne", account)
-            except keyring.errors.PasswordDeleteError:
-                pass
+            self.delete(account)
         else:
             keyring.set_password("AgoraOne", account, value)
+
+    def delete(self, account: str) -> None:
+        import keyring
+
+        try:
+            keyring.delete_password("AgoraOne", account)
+        except keyring.errors.PasswordDeleteError:
+            pass
 
 
 def default_engines(settings: dict, secrets, workdir=None) -> list[Engine]:
