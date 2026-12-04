@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
 import { ApiError } from '../api/client';
-import { createEvent, createReminder, getCalendars, type CalendarInfo } from '../api/core';
+import { createEvent, createReminder, getCalendars, getCalendarStatus, type CalendarInfo, type CalendarStatus } from '../api/core';
 import { LoadError } from '../ui/load-state';
 import { ModernSelect } from '../ui/modern-select';
+import { calendarDestination, calendarOption } from './calendar-target';
 
 type Clash = { title: string; start: string; end: string };
 const two = (n: number) => String(n).padStart(2, '0');
@@ -28,6 +29,7 @@ export function EventForm({ initial, inboxId, chatId, discreet = false, onDone, 
   const start = initial?.start ?? new Date(Math.ceil(Date.now() / 1800000) * 1800000);
   const [kind, setKind] = useState<'event' | 'reminder'>('event');
   const [calendars, setCalendars] = useState<CalendarInfo[]>([]);
+  const [status, setStatus] = useState<CalendarStatus | null>(null);
   const [calendarId, setCalendarId] = useState('');
   const [form, setForm] = useState({ title: initial?.title ?? '', start: localInput(start), end: localInput(new Date(start.getTime() + 3600000)),
     allDay: false, location: '', notes: initial?.notes ?? '' });
@@ -37,19 +39,26 @@ export function EventForm({ initial, inboxId, chatId, discreet = false, onDone, 
   const asked = useRef(false);
   if (!asked.current) {
     asked.current = true;
-    getCalendars().then(found => { setCalendars(found.calendars.filter(c => c.writable && !c.hidden)); if (found.problem) setError(found.problem); })
+    Promise.all([getCalendars(), getCalendarStatus()]).then(([found, access]) => {
+      setCalendars(found.calendars.filter(c => c.writable && !c.hidden));
+      setStatus(access);
+      if (found.problem) setError(found.problem);
+    })
       .catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer los calendarios.'));
   }
   const options = calendars.filter(c => c.kind === kind);
+  const reminders = status?.reminders === 'granted';
+  const nativeDefault = kind === 'reminder' ? reminders : (status?.nativeEvents ?? status?.events) === 'granted';
+  const destination = calendarDestination(calendarId, options, nativeDefault);
   const save = async (overlapOk: boolean) => {
+    if (busy || destination === undefined) return;
     setBusy(true); setError('');
     try {
-      const calendar = calendarId && options.some(c => c.id === calendarId) ? calendarId : null;
       if (kind === 'reminder') {
-        await createReminder(reminderRequest(form, calendar, { inboxId, chatId }));
+        await createReminder(reminderRequest(form, destination, { inboxId, chatId }));
         onDone(`Recordatorio «${form.title.trim()}» creado.`);
       } else {
-        const made = await createEvent(eventRequest(form, calendar, overlapOk, { inboxId, chatId }));
+        const made = await createEvent(eventRequest(form, destination, overlapOk, { inboxId, chatId }));
         onDone(`Evento «${form.title.trim()}» creado${made.clashes ? `; se solapa con ${made.clashes}` : ''}.`);
       }
     } catch (failure) {
@@ -59,24 +68,29 @@ export function EventForm({ initial, inboxId, chatId, discreet = false, onDone, 
   };
   const set = (key: keyof typeof form) => (event: { target: { value: string } }) => { setForm({ ...form, [key]: event.target.value }); setClashes(null); };
   return <form className="card event-form" aria-label="Nuevo evento o recordatorio" onSubmit={event => { event.preventDefault(); void save(false); }}>
-    <div className="segmented" role="group" aria-label="Tipo">{(['event', 'reminder'] as const).map(k =>
-      <button key={k} type="button" aria-pressed={kind === k} onClick={() => { setKind(k); setClashes(null); }}>{k === 'event' ? 'Evento' : 'Recordatorio'}</button>)}</div>
+    {reminders && <div className="segmented" role="group" aria-label="Tipo">{(['event', 'reminder'] as const).map(k =>
+      <button key={k} type="button" aria-pressed={kind === k} onClick={() => { setKind(k); setCalendarId(''); setClashes(null); }}>
+        {k === 'event' ? 'Evento' : 'Recordatorio'}</button>)}</div>}
     <div className="event-form-grid">
       <label className="field">Título<input value={form.title} onChange={set('title')} maxLength={200} required autoFocus/></label>
-      <label className="field">{kind === 'event' ? 'Calendario' : 'Lista'}<ModernSelect value={calendarId}
-        options={[{ value: '', label: 'El predeterminado' }, ...options.map(c => ({ value: c.id, label: `${c.title} · ${c.account}` }))]} onChange={setCalendarId}/></label>
+      <label className="field">{kind === 'event' ? 'Calendario' : 'Lista'}<ModernSelect value={calendarId} disabled={busy}
+        options={[{ value: '', label: nativeDefault ? 'El predeterminado de macOS' : 'Elige un calendario' }, ...options.map(calendarOption)]}
+        onChange={id => { setCalendarId(id); setClashes(null); }}/></label>
       <label className="field">{kind === 'event' ? 'Empieza' : 'Vence'}<input type="datetime-local" value={form.start} onChange={set('start')} required={kind === 'event'}/></label>
       {kind === 'event' && <label className="field">Termina<input type="datetime-local" value={form.end} onChange={set('end')} required/></label>}
       {kind === 'event' && <label className="field">Lugar<input value={form.location} onChange={set('location')} maxLength={300}/></label>}
     </div>
-    {kind === 'event' && <label className="check"><input type="checkbox" checked={form.allDay} onChange={event => setForm({ ...form, allDay: event.target.checked })}/> Todo el día</label>}
+    {kind === 'event' && <label className="check"><input type="checkbox" checked={form.allDay} onChange={event => {
+      setForm({ ...form, allDay: event.target.checked }); setClashes(null);
+    }}/> Todo el día</label>}
     <label className="field">Notas<textarea value={form.notes} onChange={set('notes')} rows={3} maxLength={4000}/></label>
     {clashes && <div className="calendar-clash" role="alert"><strong>Se solapa con:</strong>
       <ul>{clashes.map((c, i) => <li key={i}>{discreet ? '•••' : c.title} · {hourMinute(c.start)}–{hourMinute(c.end)}</li>)}</ul></div>}
     {error && <LoadError message={error}/>}
     <div className="field-row">
-      {clashes ? <button type="button" className="button primary" disabled={busy} onClick={() => void save(true)}>Crear de todos modos</button>
-        : <button type="submit" className="button primary" disabled={busy || !form.title.trim()}>{busy ? 'Creando…' : kind === 'event' ? 'Crear el evento' : 'Crear el recordatorio'}</button>}
+      {clashes ? <button type="button" className="button primary" disabled={busy || destination === undefined} onClick={() => void save(true)}>Crear de todos modos</button>
+        : <button type="submit" className="button primary" disabled={busy || destination === undefined || !form.title.trim()}>
+          {busy ? 'Creando…' : kind === 'event' ? 'Crear el evento' : 'Crear el recordatorio'}</button>}
       <button type="button" className="button" disabled={busy} onClick={onCancel}>Cancelar</button>
     </div>
   </form>;

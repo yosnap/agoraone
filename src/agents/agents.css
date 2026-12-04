@@ -54,6 +54,8 @@ p.agent-facts { display:block }
 .coding-row.state-tool { border-color:#e3a59d }
 
 /* In the city's workshop panel, narrow: name and numbers stacked, nothing cut. */
+/* The panel has a fixed height: the list scrolls inside it, so the sessions that do not fit can be reached. */
+.coding-sessions.compact { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain }
 .coding-sessions.compact .coding-list { grid-template-columns:1fr }
 .coding-sessions.compact .coding-row { grid-template-columns:auto minmax(0,1fr); row-gap:4px }
 .coding-sessions.compact .coding-name strong { white-space:normal; overflow-wrap:anywhere }
