@@ -94,3 +94,13 @@ def test_el_almacen_de_sistema_borra_la_credencial_de_google(monkeypatch):
     assert secrets.get(slot) is not None
     secrets.delete(slot)
     assert secrets.get(slot) is None and not saved
+
+
+@pytest.mark.parametrize("grant, reconnects", [("authorization_code", False), ("refresh_token", True)])
+def test_google_distingue_ambitos_incompletos_en_el_alta_y_al_refrescar(monkeypatch, grant, reconnects):
+    monkeypatch.setattr(google, "_send", lambda *args, **kwargs: (200, {"access_token": "acceso", "scope": google.SCOPES[0]}))
+    with pytest.raises(CalendarError) as error:
+        google.token(CLIENT, None, {"grant_type": grant})
+    assert isinstance(error.value, google.Reconnect) is reconnects
+    assert ("Vuelve a conectar" in str(error.value)) is reconnects
+    assert reconnects or "marca todas las casillas de Google Calendar" in str(error.value)

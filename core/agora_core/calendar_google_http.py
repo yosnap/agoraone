@@ -11,6 +11,8 @@ SCOPES = (
     "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
     "https://www.googleapis.com/auth/calendar.events",
 )
+MISSING_SCOPES_MESSAGE = ("Google no concedió todos los permisos necesarios. "
+                          "Conecta la cuenta de nuevo y marca todas las casillas de Google Calendar.")
 RECONNECT_MESSAGE = "Vuelve a conectar la cuenta de Google Calendar en Ajustes › Calendarios."
 
 
@@ -59,6 +61,9 @@ def token(client_id: str, client_secret: str | None, fields: dict[str, str]) -> 
     if not 200 <= status < 300 or not isinstance(result.get("access_token"), str) or not result["access_token"]:
         raise CalendarError("Google no pudo completar la autorización del calendario.")
     if "scope" in result and (not isinstance(result["scope"], str) or not set(SCOPES).issubset(result["scope"].split())):
+        if fields.get("grant_type") == "authorization_code":
+            # First connection: there is no account to reconnect yet, so say what Google left out.
+            raise CalendarError(MISSING_SCOPES_MESSAGE)
         raise Reconnect()
     return result
 
