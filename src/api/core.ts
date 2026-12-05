@@ -373,7 +373,9 @@ export const getInboxAdvertising = () => core<{ messages: CleanupMessage[] }>('/
 /** What the assistant announces now, mail and WhatsApp, each with its channel; the core hands each one out only once. */
 export type Announcement = (InboxItem & { channel: 'mail' }) | (ChatSummary & { channel: 'chat' });
 export const claimAnnouncements = () => core<{ items: Announcement[] }>('/mail/inbox/announce', {});
-export type InvoiceFields = { supplier: string; taxId?: string | null; issuedOn: string; total: string; currency: string; base?: string | null; vat?: string | null; notes?: string | null };
+export type VatLine = { rate: string; base: string; vat: string };
+export type InvoiceFields = { supplier: string; taxId?: string | null; issuedOn: string; total: string; currency: string; number?: string | null; base?: string | null; vatRate?: string | null; vat?: string | null;
+  withholdingRate?: string | null; withholding?: string | null; vatLines?: VatLine[]; notes?: string | null };
 export type InvoiceSource = { kind: 'attachment'; part: number; name?: string } | { kind: 'link'; url: string };
 export type InvoicePrepared = {
   folders: FiscalFolder[]; folderId: number | null;
@@ -408,7 +410,7 @@ export async function receiptPreview(id: number): Promise<string> {
   if (!response.ok) throw new ApiError('No se puede enseñar este recibo.', response.status, {});
   return URL.createObjectURL(await response.blob());
 }
-export const readReceipt = (id: number) => core<InvoiceFields>(`/fiscal/receipts/${id}/read`, {});
+export const readReceipt = (id: number) => core<InvoiceFields & { warning?: string | null }>(`/fiscal/receipts/${id}/read`, {});
 export type Receipt = { id: number; name: string | null; mediaType: string; bytes: number; fields: Partial<InvoiceFields>; uploadedAt: string;
   source: 'qr' | 'inbox'; inboxFolder: number | null };
 export const openUpload = () => core<UploadState>('/fiscal/receipts/upload', {});
