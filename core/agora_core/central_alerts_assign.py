@@ -50,6 +50,7 @@ def assign(connection: sqlite3.Connection, target, key: str, destination: str, r
                                "telegram_token_expires_at = NULL WHERE key = ? AND state = 'ready'", (routed["reason"], key))
         raise AssignError(routed["reason"], 409)
     kind, name = alert["kind"], approve._data(alert.get("title"), 120) or "alerta"
+    detail = approve._data(alert.get("detail"), 300)
     errand = approve.build_errand(kind, alert, routed)
     print_ = approve.fingerprint(errand)
     notice = alert.get("level") != "critical"
@@ -60,10 +61,10 @@ def assign(connection: sqlite3.Connection, target, key: str, destination: str, r
         if row:
             # the level is read again: an alert that is now a notice never keeps the phone path of the critical one it was
             connection.execute("UPDATE central_alert_watch SET state = 'ready', reason = NULL, fingerprint = ?, errand = ?, closed_at = NULL, token_hash = NULL, token_expires_at = NULL, "
-                               "telegram_token_hash = NULL, telegram_token_expires_at = NULL, kind = ?, name = ?, screen_only = ? WHERE key = ? AND state IN ('notice', 'ready', 'closed', 'dismissed')",
-                               (print_, json.dumps(errand, ensure_ascii=False), kind, name, 1 if notice else 0, key))
+                               "telegram_token_hash = NULL, telegram_token_expires_at = NULL, kind = ?, name = ?, screen_only = ?, detail = ? WHERE key = ? AND state IN ('notice', 'ready', 'closed', 'dismissed')",
+                               (print_, json.dumps(errand, ensure_ascii=False), kind, name, 1 if notice else 0, detail, key))
         else:
-            connection.execute("INSERT INTO central_alert_watch (key, kind, name, first_seen_at, last_seen_at, state, fingerprint, errand, screen_only) VALUES (?, ?, ?, ?, ?, 'ready', ?, ?, ?)",
-                               (key, kind, name, now(), now(), print_, json.dumps(errand, ensure_ascii=False), 1 if notice else 0))
+            connection.execute("INSERT INTO central_alert_watch (key, kind, name, first_seen_at, last_seen_at, state, fingerprint, errand, screen_only, detail) VALUES (?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?)",
+                               (key, kind, name, now(), now(), print_, json.dumps(errand, ensure_ascii=False), 1 if notice else 0, detail))
         approve.log(connection, "asignada", kind)
     return next(item for item in approve.listing(connection) if item["key"] == key)
