@@ -71,6 +71,23 @@ def _title(sheet, text: str, holder: str) -> None:
     sheet["A2"].data_type = "s"
 
 
+def _by_vat_rate(expenses: list[dict]) -> list[dict]:
+    """One row per VAT rate of a document that mixes several (the 303 adds by rate); the total and the conversion
+    stay on its first row so the sums do not count them twice."""
+    rows = []
+    for row in expenses:
+        lines = row.get("vatLines") or []
+        if len(lines) < 2:
+            rows.append(row)
+            continue
+        for n, line in enumerate(lines):
+            part = {**row, "base": line["base"], "vat": line["vat"], "vatRate": float(line["rate"])}
+            if n:
+                part.update({"total": None, "totalEur": None, "notes": "", "rate": None, "number": f"{row.get('number') or ''}".strip()})
+            rows.append(part)
+    return rows
+
+
 def build(year: int, quarter: int, holder: str, income: list[dict], expenses: list[dict], notes: list[str]) -> bytes:
     """The workbook as bytes. `income`: rows from Qonto; `expenses`: invoices filed in the folder."""
     months = MONTHS[3 * quarter - 3: 3 * quarter]
@@ -104,9 +121,10 @@ def build(year: int, quarter: int, holder: str, income: list[dict], expenses: li
     _title(gastos, f"REGISTRO DE FACTURAS RECIBIDAS — {span}", holder)
     _header(gastos, 4, ["Mes", "Fecha", "Nº factura / recibo", "Proveedor", "NIF proveedor", "Concepto", "Base imponible", "% IVA",
                         "Cuota IVA", "Total", "Moneda", "Notas", "Total EUR (cambio BCE)"])
+    expenses = _by_vat_rate(expenses)
     for row in expenses:
         base, vat = _number(row.get("base")), _number(row.get("vat"))
-        rate = round(vat / base, 2) if base and vat is not None else None
+        rate = row["vatRate"] if row.get("vatRate") is not None else round(vat / base, 2) if base and vat is not None else None
         # A document dated in another quarter but filed in this one counts in the quarter's first month.
         month = _month(row["issuedOn"]) if _month(row["issuedOn"]) in months else months[0]
         gastos.append(_clean([month, _dmy(row["issuedOn"]), row.get("number") or "", row.get("supplier"), row.get("taxId") or "—",
