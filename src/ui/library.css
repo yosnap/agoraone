@@ -10,10 +10,6 @@
 .document-list { display:grid;gap:7px;margin:15px 0 }
 .document-list button { text-align:left;border:1px solid var(--c-d4dccc);border-radius:8px;background:var(--c-f1f0e4);color:var(--c-325746);padding:12px;font-size:12px;display:flex;justify-content:space-between }
 .document-list button[aria-pressed=true] { border-color:var(--c-a3854c);background:var(--c-eee2c2) }
-.document-preview h3 { font-size:19px;font-weight:500 }
-.document-preview small { color:var(--c-768272);font-size:10px }
-.document-preview pre { white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:12px;line-height:1.8;background:var(--c-fffdf5);border:1px solid var(--c-e6d9b4);border-radius:6px;padding:14px;max-height:260px;overflow:auto }
-.document-preview .primary { width:100%;margin-bottom:10px }
 .document-attached { display:flex;align-items:center;gap:8px;background:var(--c-eee4c9);border-radius:7px;padding:9px;margin:8px 0;font-size:10px }
 .document-attached button { margin-left:auto;border:0;background:none;font-size:18px;color:var(--c-65552e) }
 .interior-tools { position:absolute;left:40px;bottom:90px;display:flex;gap:10px;flex-wrap:wrap;max-width:300px }
@@ -91,3 +87,22 @@
 .vault-new-form label { margin:0 }
 .vault-new-form div { display:flex;gap:8px }
 .vault-new-form div button:not(.primary) { border:1px solid var(--c-cbd6c9);background:var(--c-f4f4ea);border-radius:7px;padding:7px 10px;font-size:11px }
+
+/* Wider chat: the panel grows to the left (never full screen) and its messages get the extra room. */
+.chat-heading-actions { display:flex; gap:14px }
+.detail-panel.expanded { width:min(900px, calc(100vw - 40px)) }
+@media (min-width:851px) { main .detail-panel.expanded { top:106px } }
+@media (max-width:850px) { .detail-panel.expanded { width:calc(100vw - 24px); top:106px } }
+
+/* Wide reader: opens to the left of the panel, over the city, with its own scroll. */
+.document-reader { position:absolute;right:calc(100% + 14px);top:0;bottom:0;width:min(640px, calc(100vw - 390px - 60px));display:flex;flex-direction:column;gap:12px;background:var(--c-f9f8f0);border:1px solid white;border-radius:18px;box-shadow:0 20px 60px var(--c-193f4033);padding:24px;z-index:19 }
+@media (min-width:1500px) { .detail-panel.expanded .document-reader { width:min(640px, calc(100vw - 960px)) } }
+/* Too narrow to sit beside the wide panel: the reader overlays the screen, as on a phone. */
+@media (min-width:851px) and (max-width:1499px) { .detail-panel.expanded .document-reader { position:fixed;inset:106px 20px 55px 20px;width:auto;right:20px;z-index:30 } }
+.document-reader header { display:flex;justify-content:space-between;align-items:flex-start;gap:16px }
+.document-reader h3 { font:500 21px Manrope,sans-serif;margin:0 0 4px;overflow-wrap:anywhere }
+.document-reader small { color:var(--c-768272);font-size:10px }
+.document-reader header button { flex-shrink:0;border:1px solid var(--c-ccd5c6);background:var(--c-fffdf4);border-radius:8px;padding:8px 14px;font-size:11px;color:var(--c-244b40) }
+.document-reader pre { flex:1;min-height:0;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:13px;line-height:1.8;background:var(--c-fffdf5);border:1px solid var(--c-e6d9b4);border-radius:8px;padding:18px;overflow:auto }
+.document-reader footer { display:flex;flex-direction:column;gap:10px }
+@media (max-width:850px) { .document-reader, .detail-panel.expanded .document-reader { position:fixed;inset:106px 12px 55px 12px;width:auto;right:12px;z-index:30 } }

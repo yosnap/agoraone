@@ -83,3 +83,6 @@ li.open .compact-chevron { transform:rotate(180deg) }
 .repo-folders-path code { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px }
 .repo-folders-list .actions { justify-content:flex-end; flex-wrap:nowrap }
 @media (max-width:720px) { .repo-folders-list li { grid-template-columns:minmax(0,1fr) } .repo-folders-list .actions { justify-content:flex-start } }
+.luma-actions { display:flex; gap:12px; justify-content:flex-end; margin-top:12px }
+.luma-actions > button { padding:9px 16px; border:1px solid var(--c-c9d3c4); line-height:1.4; font-size:12px }
+.luma-actions > button.primary { border-color:var(--c-244e42) }

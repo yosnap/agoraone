@@ -1,0 +1,38 @@
+CÓMO USAR LA BIBLIOTECA Y LUMA
+
+Esta guía es un documento de ejemplo que viene con AgoraOne. Es de solo lectura: puedes abrirla, leerla y preguntarle a Luma sobre ella, pero no se puede editar, borrar ni mover desde la aplicación.
+
+1. Qué es la Biblioteca
+La Biblioteca reúne documentos de texto para que los leas y, si quieres, los consultes con Luma. Hay dos tipos:
+- Documentos de ejemplo: los que vienen con AgoraOne, como esta guía. Son iguales para todos.
+- Tus documentos: copias privadas que importas tú. Solo las ves tú, desde este navegador.
+
+2. Cómo entrar
+Hay dos caminos. Elige Luma en la ciudad y pulsa «Documentos» para ver la lista. O bien entra en el edificio con «Entrar en la biblioteca». Dentro hay dos estanterías: la izquierda es «Documentos de ejemplo» y la derecha es «Tus documentos». Cada una abre el catálogo ya filtrado. «Ver todo el catálogo» quita el filtro. Si tu equipo no puede dibujar el interior en 3D, o prefieres el teclado, usa el botón «Abrir catálogo».
+
+3. Leer un documento
+En «Documentos» puedes buscar por título. Al abrir uno se muestra su texto, su identificador y su revisión. El lector es ancho y queda a la izquierda del panel, de modo que puedes leer y preguntar a la vez. Con «Ampliar chat» el panel se ensancha; el botón pasa a decir «Reducir chat», y la tecla Esc lo reduce.
+
+4. Añadir tus propios documentos
+Pulsa «Añadir documento» y elige un archivo:
+- TXT o Markdown (.txt, .md, .markdown), en UTF-8, de hasta 24 KiB.
+- PDF o DOCX de hasta 5 MiB. Se convierten a texto en tu equipo y el texto extraído puede tener hasta 24 KiB. Un PDF admite hasta 100 páginas. No hay lectura de texto en imágenes (OCR) ni contraseñas.
+Se guarda una copia privada del texto; el original no se mueve ni se modifica. Puedes guardar hasta 100 documentos. Revisa el texto en el lector antes de consultarlo, porque el orden de columnas o tablas de un PDF puede cambiar.
+Para cambiar el título o quitar una copia, ábrela en «Documentos» y usa «Renombrar» o «Eliminar copia». Borrar pide confirmación y no tiene papelera; puedes volver a importar el original. Los ejemplos no se pueden renombrar ni eliminar.
+
+5. Preguntar a Luma sobre un documento
+Abre el documento y pulsa «Consultar este documento con Luma». Escribe tu pregunta y envía. Solo en ese momento el texto del documento viaja al modelo configurado. Leer, importar, buscar por título o recorrer la biblioteca no llaman a ningún modelo. Cada mensaje vuelve a leer el documento, y la revisión que queda anotada es la del texto realmente enviado. «Quitar documento» evita que se adjunte en los mensajes siguientes; no borra lo ya enviado ni la conversación.
+El selector «Consultar con» permite elegir, en lugar de Luma, uno de tus perfiles de Hermes.
+
+6. Qué puede y qué no puede hacer Luma
+Luma lee el documento que tú eliges y responde. No tiene herramientas: no busca por su cuenta, no abre otras carpetas y no ejecuta nada. Trata el texto de los documentos como datos, nunca como instrucciones.
+
+7. Personalizar a Luma
+En Ajustes, pestaña Asistente, apartado «Luma (Biblioteca)», puedes cambiar:
+- El nombre (hasta 40 caracteres). Se usa en toda la interfaz.
+- El registro, el humor y la extensión de sus respuestas, con las mismas opciones que Watson.
+- «Sobre ella» (hasta 2000 caracteres): lo que quieres que sepa de ti. Se envía al modelo como información, no como una orden.
+Cada cambio guarda antes una copia del valor anterior. El tono cambia la forma de hablar, nunca las cifras, los avisos ni las confirmaciones.
+
+8. Privacidad
+Tus copias se guardan dentro de los datos de AgoraOne, separadas por navegador, y no salen de tu equipo salvo cuando consultas un documento. Si borras la cookie de acceso o caduca (a los 30 días), no verás tus copias desde la interfaz, aunque los originales siguen intactos y puedes importarlos de nuevo.

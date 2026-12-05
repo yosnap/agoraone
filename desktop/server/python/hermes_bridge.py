@@ -105,7 +105,7 @@ def main(request):
             quiet_mode=True, max_iterations=2, max_tokens=1200,
             session_id=request.get("sessionId"), platform="agoraone",
             cwd=os.environ["HERMES_HOME"],
-            ephemeral_system_prompt=identity_prompt(request.get("profile")),
+            ephemeral_system_prompt=identity_prompt(request.get("profile"), request.get("luma")),
             stream_delta_callback=lambda text: emit({"type": "delta", "text": text}) if isinstance(text, str) and text else None,
         )
         try:

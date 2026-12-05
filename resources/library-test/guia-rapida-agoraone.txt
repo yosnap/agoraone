@@ -1,0 +1,30 @@
+GUÍA RÁPIDA DE AGORAONE
+
+Esta guía es un documento de ejemplo que viene con AgoraOne y resume lo esencial. Es de solo lectura.
+
+1. Qué es AgoraOne
+AgoraOne es una ciudad en 3D y una interfaz para trabajar con tu entorno de Hermes. La ciudad sale del catálogo real que detecta de Hermes: los perfiles y espacios que existen de verdad. Se actualiza sola cada 30 segundos. AgoraOne no inventa agentes y marca lo que está conectado, lo pendiente y lo ilustrativo.
+
+2. Arranque
+Necesitas Node, pnpm, Rust, uv y Hermes en la versión verificada. Desde la carpeta del proyecto: «pnpm install --frozen-lockfile», «(cd core && uv sync --frozen)», «pnpm check:hermes» y «pnpm dev». El servidor escucha solo en 127.0.0.1, en tu propio equipo. Abre el enlace de acceso que muestra la terminal, o ejecuta «pnpm open». El navegador canjea el token por una cookie y lo borra de la barra de direcciones. Las claves se guardan solo en el servidor, nunca en el navegador ni en el chat.
+
+3. Moverse por la ciudad
+Selecciona un edificio o un perfil para ver su ficha. Con un perfil puedes leer su identidad y memoria, y conversar con él: «Conversar con el perfil», escribir y «Enviar a Hermes». Cada conversación está aislada. El movimiento 3D nunca llama a un modelo.
+
+4. Luma y la Biblioteca
+Luma es la asistente de la Biblioteca. Puedes leer documentos de ejemplo, importar los tuyos y consultarlos con ella. Hay más detalle en la guía «Cómo usar la Biblioteca y Luma».
+
+5. Watson
+Watson es el asistente que propone y tú confirmas. Antes de cada acción te enseña el cambio exacto, y nada se hace hasta que lo confirmas. Un «sí» escrito en el chat no ejecuta nada. Puedes ajustar su tono en Ajustes, pestaña Asistente.
+
+6. Conectores y módulos
+Los módulos externos se conectan desde «Conectores», el único sitio para ello, y cada módulo se enciende o apaga por separado. Las credenciales van al almacén de secretos o al Llavero, y nunca se muestran. Lo que llega de correos, webs o documentos se trata como dato, nunca como instrucciones.
+
+7. Ajustes
+En Ajustes hay una pestaña por área: General, Instalación, Asistente, Correo, WhatsApp, Llamadas, Agenda y avisos, Fiscal, Voz, Privacidad y copias, entre otras. Las acciones que cambian algo importante piden confirmación y guardan antes una copia.
+
+8. Reglas que conviene recordar
+- Todo se queda en tu equipo salvo lo que decides enviar a un modelo.
+- Leer o buscar no ejecuta nada.
+- Las herramientas que escriben o modifican exigen tu confirmación.
+- Los errores de la Biblioteca no revelan rutas del disco.

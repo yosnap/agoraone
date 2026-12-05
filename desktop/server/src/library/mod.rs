@@ -36,7 +36,7 @@ static EXTENSION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\.(txt|md|
 
 /// The fixed examples: id, title and file name in the examples folder.
 pub const EXAMPLES: [(&str, &str, &str); 2] =
-    [("welcome", "Bienvenida a la biblioteca", "bienvenida.txt"), ("orbital-garden", "Huerto orbital · ejemplo", "huerto-orbital.txt")];
+    [("library-guide", "Cómo usar la Biblioteca y Luma", "guia-biblioteca-luma.txt"), ("quick-guide", "Guía rápida de AgoraOne", "guia-rapida-agoraone.txt")];
 
 /// A document as the chat and the library see it.
 #[derive(Serialize, Debug, Clone)]

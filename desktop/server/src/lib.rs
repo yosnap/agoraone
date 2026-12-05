@@ -80,6 +80,8 @@ pub struct AppState {
     /// Conversations with a turn running, and those whose turn the user stopped.
     pub busy: std::sync::Mutex<std::collections::HashSet<String>>,
     pub stopped: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// Serializes the saves of Luma's settings.
+    pub luma_save: tokio::sync::Mutex<()>,
 }
 
 impl AppState {
@@ -113,6 +115,7 @@ impl AppState {
             backup_memories: true,
             busy: Default::default(),
             stopped: Default::default(),
+            luma_save: Default::default(),
         })
     }
 
@@ -193,6 +196,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/library/imports", post(library::routes::import).layer(DefaultBodyLimit::max(8 * 1024 * 1024)).fallback(library::routes::not_allowed))
         .route("/api/library", any(library::routes::not_allowed))
         .route("/api/library/{*rest}", any(library::routes::not_allowed))
+        .route("/api/luma", get(chat::luma_settings::read).put(chat::luma_settings::write))
         .route("/api/conversations", post(chat::routes::create))
         .route("/api/conversations/{id}", get(chat::routes::read))
         .route("/api/conversations/{id}/messages", post(chat::routes::send))

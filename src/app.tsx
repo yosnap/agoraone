@@ -2,7 +2,10 @@ import { FOCUS_FOR, useOfficeFocus } from './office/office-focus';
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { catalogPlaces, servicePlaces } from './data/city';
 import { lumaFooter } from './ui/hermes-commit-notice';
-import { getHermesCatalog, type Status, type DocumentSource } from './api/client';
+import { ChatExpandContext, escapeShrinksChat, expandedFor } from './ui/chat-expand';
+import { useKeyedEffect } from './ui/use-mount-effect';
+import { consultTargetsFor, useLoadLumaSettings, useLumaName } from './data/luma-name';
+import { getHermesCatalog, type Status, type DocumentSource, type CatalogEntry } from './api/client';
 import { LibraryPanel } from './ui/library-panel';
 import { HermesPanel, type ProfileTab } from './ui/hermes-panel';
 import { sceneCopy } from './ui/scene-copy';
@@ -53,13 +56,19 @@ export function Office({ status, active, onWaiting, onWatson }: { status: Status
   const [connected, setConnected] = useState(false);
   const [catalog, setCatalog] = useState<HermesCatalog | null>(null);
   const [catalogError, setCatalogError] = useState('');
-  const places = useMemo(() => catalogPlaces(catalog), [catalog]);
+  useLoadLumaSettings();
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  // Leaving the place (or closing the panel) shrinks it again.
+  useKeyedEffect(selected ?? '', () => setExpandedId(null));
+  const lumaName = useLumaName();
+  const places = useMemo(() => catalogPlaces(catalog, lumaName), [catalog, lumaName]);
   const selectablePlaces = useMemo(() => [...places, ...servicePlaces(catalog)], [places, catalog]);
   const [inside, setInside] = useState(false);
   const [integrationsInside, setIntegrationsInside] = useState(false);
   const [profileRoom, setProfileRoom] = useState<string | null>(null);
   const [profileTab, setProfileTab] = useState<ProfileTab>('info');
   const [libraryTab, setLibraryTab] = useState<'chat' | 'documents'>('chat');
+  const [libraryKind, setLibraryKind] = useState<CatalogEntry['kind'] | null>(null);
   // Attachment waiting in each chat, keyed by 'library' (Luma) or profile id.
   const [attachments, setAttachments] = useState<Record<string, DocumentSource>>({});
   const [lightMode, setLightMode] = useState<LightMode>(() => readView().lightMode ?? 'auto');
@@ -103,7 +112,7 @@ export function Office({ status, active, onWaiting, onWatson }: { status: Status
   const turnPage = useCallback((note: string) => setBook(previous => previous && { ...previous, note }), []);
   const openShelf = (folder: string | null) => { if (vaultRoom) { setVaultFolder(folder); setSelected(vaultRoom); setLogOpen(false); } };
   // A note or document goes to the chosen chat (Luma or a profile); it is sent only with the user's next message there.
-  const consultTargets = useMemo(() => [{ id: 'library', label: 'Luma' }, ...(catalog?.profiles ?? []).map(profile => ({ id: profile.id, label: profile.label, color: profile.color }))], [catalog]);
+  const consultTargets = useMemo(() => consultTargetsFor(lumaName, catalog?.profiles ?? []), [catalog, lumaName]);
   const attach = (target: string, source?: DocumentSource) => setAttachments(previous => { const next = { ...previous }; if (source) next[target] = source; else delete next[target]; return next; });
   // A renamed or deleted library copy updates or leaves every chat it was attached to.
   const changeAttachment = (id: string, source?: DocumentSource) => setAttachments(previous => Object.fromEntries(Object.entries(previous).flatMap(([target, item]) => item.id !== id ? [[target, item]] : source ? [[target, source]] : [])));
@@ -129,7 +138,7 @@ export function Office({ status, active, onWaiting, onWatson }: { status: Status
     setSelected(id); setLogOpen(false);
     if (id === 'library') setLibraryTab('chat'); else setProfileTab('chat');
   };
-  const browse = () => { setSelected('library'); setLibraryTab('documents'); };
+  const browse = (kind?: CatalogEntry['kind']) => { setSelected('library'); setLibraryTab('documents'); setLibraryKind(kind ?? null); };
   // A card in «Agentes» asked to see this agent here or to talk to it: done once per request, while rendering
   // (no effect needed: the request number tells whether it was already handled).
   const focus = useOfficeFocus();
@@ -210,7 +219,7 @@ export function Office({ status, active, onWaiting, onWatson }: { status: Status
   const waitingId = Object.keys(chats).find(id => chats[id].approvals && !(active && id === selected && (id === 'library' ? libraryTab : profileTab) === 'chat'));
   const waitingPlace = selectablePlaces.find(item => item.id === waitingId);
   // Another section is on screen: the rail tells who is waiting for «Permitir».
-  const waitingName = waitingPlace ? catalog?.profiles.find(profile => profile.id === waitingPlace.id)?.label ?? 'Luma' : null;
+  const waitingName = waitingPlace ? catalog?.profiles.find(profile => profile.id === waitingPlace.id)?.label ?? lumaName : null;
   useEffect(() => { onWaiting?.(waitingName); }, [waitingName, onWaiting]);
   const closePanel = () => { setSelected(null); setLogOpen(false); };
   const interiorLabel = kind === 'vault' ? `Vault ${vaultName}` : kind === 'profile' ? `Espacio de ${room?.profile.label}` : kind === 'library' ? 'Biblioteca'
@@ -233,8 +242,8 @@ export function Office({ status, active, onWaiting, onWatson }: { status: Status
       { id: `enter:${profile.id}`, label: `Entrar en el espacio de ${profile.label}`, group: 'Perfil', keywords: 'interior', run: () => enterProfile(profile.id) },
     ]),
     ...(catalog?.vaults ?? []).map(item => ({ id: `vault:${item.id}`, label: `Entrar en el vault ${item.name}`, group: 'Obsidian', keywords: 'notas', run: () => enterVault(item.id) })),
-    { id: 'luma', label: 'Conversar con Luma', group: 'Biblioteca', keywords: 'chat', run: () => openChat('library') },
-    { id: 'documents', label: 'Documentos de la biblioteca', group: 'Biblioteca', keywords: 'importar catalogo', run: browse },
+    { id: 'luma', label: `Conversar con ${lumaName}`, group: 'Biblioteca', keywords: 'chat', run: () => openChat('library') },
+    { id: 'documents', label: 'Documentos de la biblioteca', group: 'Biblioteca', keywords: 'importar catalogo', run: () => browse() },
     { id: 'integrations', label: 'Entrar en el centro de integraciones', group: 'MCP', keywords: 'herramientas', run: enterIntegrations },
     { id: 'city', label: 'Vista ciudad', group: 'Vista', keywords: 'salir', run: exit },
     { id: 'walk', label: 'Primera persona', group: 'Vista', keywords: 'pasear caminar', run: () => setFirstPerson(true) },
@@ -248,7 +257,8 @@ export function Office({ status, active, onWaiting, onWatson }: { status: Status
       if (!active) return;
       if (event.key !== 'Escape' || event.defaultPrevented || window.document.querySelector('dialog[open]')) return;
       if (event.target instanceof HTMLElement && event.target.closest('input, textarea, [contenteditable="true"]')) return;
-      if (selected) setSelected(null); else if (logOpen) setLogOpen(false); else if (indoors || firstPerson) exit(); else return;
+      if (escapeShrinksChat(expandedId, selected)) setExpandedId(null);
+      else if (selected) setSelected(null); else if (logOpen) setLogOpen(false); else if (indoors || firstPerson) exit(); else return;
       event.preventDefault();
     };
     window.addEventListener('keydown', back);
@@ -271,20 +281,20 @@ export function Office({ status, active, onWaiting, onWatson }: { status: Status
         canvas.focus();
       });
     }}>{walkHint}</button>}
-    {vaultRoom ? <nav className="interior-tools" aria-label="Acciones del vault"><button onClick={() => openShelf(null)}>Ver notas</button><button onClick={exit}>Salir del vault</button></nav> : room ? <nav className="interior-tools" aria-label={`Acciones del espacio de ${room.profile.label}`}><button onClick={() => station('identity')}>Ver ficha</button><button onClick={() => station('chat')}>Conversar con {room.profile.label}</button><button onClick={exit}>Salir del espacio</button></nav> : integrationsInside ? <nav className="interior-tools" aria-label="Acciones del centro de integraciones"><button onClick={() => select('mcp-center')}>Ver MCPs</button><button onClick={exit}>Salir del centro</button></nav> : inside ? <nav className="interior-tools" aria-label="Acciones de biblioteca"><button onClick={browse}>Abrir catálogo</button><button onClick={() => select('library')}>Hablar con Luma</button><button onClick={exit}>Salir de la biblioteca</button></nav> : <CityDirectory catalog={catalog} error={catalogError} places={places} selected={selected} onSelect={select} signals={signals} onOpenChat={openChat}/>}
+    {vaultRoom ? <nav className="interior-tools" aria-label="Acciones del vault"><button onClick={() => openShelf(null)}>Ver notas</button><button onClick={exit}>Salir del vault</button></nav> : room ? <nav className="interior-tools" aria-label={`Acciones del espacio de ${room.profile.label}`}><button onClick={() => station('identity')}>Ver ficha</button><button onClick={() => station('chat')}>Conversar con {room.profile.label}</button><button onClick={exit}>Salir del espacio</button></nav> : integrationsInside ? <nav className="interior-tools" aria-label="Acciones del centro de integraciones"><button onClick={() => select('mcp-center')}>Ver MCPs</button><button onClick={exit}>Salir del centro</button></nav> : inside ? <nav className="interior-tools" aria-label="Acciones de biblioteca"><button onClick={() => browse()}>Abrir catálogo</button><button onClick={() => select('library')}>Hablar con {lumaName}</button><button onClick={exit}>Salir de la biblioteca</button></nav> : <CityDirectory catalog={catalog} error={catalogError} places={places} selected={selected} onSelect={select} signals={signals} onOpenChat={openChat}/>}
     {kind === 'city' && <AgentsBoard catalog={catalog} statuses={statuses} onWatson={() => onWatson?.()} onChat={openChat}
       onTasks={id => { select(id); setProfileTab('info'); }} onEnter={enterProfile}/>}
     {firstPerson && kind === 'city' && !selected && <WalkHud places={selectablePlaces.filter(item => item.kind !== 'service')} onUse={actNear}/>}
     <div className="world-caption" data-theme="light"><span>{copy.caption}</span><small>{copy.hint}</small></div>
     {logOpen && !place && <ActivityLog activity={hermesActivity.activity} catalog={catalog} error={hermesActivity.error} onRetry={hermesActivity.reload} onSelect={select} onClose={() => setLogOpen(false)}/>}
-    {panelPlaces.map(place => <aside key={place.id} hidden={place.id !== selected} className="detail-panel" aria-label={`Espacio ${place.name}`}><button className="close" aria-label="Cerrar espacio" onClick={() => setSelected(null)}>×</button><div className="eyebrow">{place.kind === 'profile' ? 'PERFIL HERMES' : place.kind === 'space' ? 'ESPACIO HERMES' : place.kind === 'vault' ? 'OBSIDIAN · VAULT LOCAL' : place.kind === 'service' ? 'MCP · SERVICIO CONFIGURADO' : place.kind === 'workshop' ? 'AGENTES DE CÓDIGO · ESTE MAC' : 'BIBLIOTECA · AGORAONE'}</div><h2>{place.character || place.name}<span style={{ background: place.color }}/></h2><p className="description">{place.description}</p>
-      {place.id === 'library' ? <LibraryPanel status={status} onConnected={() => setConnected(true)} inside={inside} onEnter={() => { setVaultRoom(null); setIntegrationsInside(false); setProfileRoom(null); setInside(true); setFirstPerson(true); setSelected(null); }} tab={libraryTab} onTab={setLibraryTab} document={attachments.library} onDetach={() => attach('library')} targets={consultTargets} onConsult={consult} onChanged={changeAttachment} onChatState={state => reportChat('library', state)}/> : place.kind === 'workshop' ? <CodingSessions sessions={coding} discreet={false} now={Date.now()} compact/> : catalog && (place.id === 'mcp-center' ? <IntegrationsPanel catalog={catalog} inside={integrationsInside} onEnter={enterIntegrations} onSelect={select}/> : place.kind === 'vault' ? <VaultPanel key={place.id} vaultId={place.id} listing={vault.listing} error={vault.error} onRetry={vault.reload} inside={vaultRoom === place.id} onEnter={() => enterVault(place.id)} folder={vaultFolder} onFolder={setVaultFolder} onRead={id => openBook(place.id, id)} reading={book?.vault === place.id ? book.note : null} onCreated={id => { vault.reload(); openBook(place.id, id, true); }}/> : place.kind === 'service' ? <ResourcePanel key={place.id} id={place.id} catalog={catalog} onSelect={select} activity={hermesActivity.activity}/> : <HermesPanel key={place.id} id={place.id} catalog={catalog} onSelect={select} status={status} onConnected={() => setConnected(true)} tab={place.id === selected ? profileTab : 'chat'} onTab={setProfileTab} inside={profileRoom === place.id} onEnter={() => enterProfile(place.id)} activity={hermesActivity} document={attachments[place.id]} onDetach={() => attach(place.id)} onChatState={state => reportChat(place.id, state)}/>)}
-    </aside>)}
-    {waitingPlace && <div className="approval-toast" role="alert"><span>{catalog?.profiles.find(profile => profile.id === waitingPlace.id)?.label ?? 'Luma'} espera tu permiso para usar una herramienta.</span><button onClick={() => openChat(waitingPlace.id)}>Ver conversación</button></div>}
+    {panelPlaces.map(place => <ChatExpandContext.Provider key={place.id} value={{ expanded: expandedFor(expandedId, selected) === place.id, toggle: () => setExpandedId(previous => previous === place.id ? null : place.id) }}><aside hidden={place.id !== selected} className={`detail-panel${expandedFor(expandedId, selected) === place.id ? ' expanded' : ''}`} aria-label={`Espacio ${place.name}`}><button className="close" aria-label="Cerrar espacio" onClick={() => setSelected(null)}>×</button><div className="eyebrow">{place.kind === 'profile' ? 'PERFIL HERMES' : place.kind === 'space' ? 'ESPACIO HERMES' : place.kind === 'vault' ? 'OBSIDIAN · VAULT LOCAL' : place.kind === 'service' ? 'MCP · SERVICIO CONFIGURADO' : place.kind === 'workshop' ? 'AGENTES DE CÓDIGO · ESTE MAC' : 'BIBLIOTECA · AGORAONE'}</div><h2>{place.character || place.name}<span style={{ background: place.color }}/></h2><p className="description">{place.description}</p>
+      {place.id === 'library' ? <LibraryPanel status={status} onConnected={() => setConnected(true)} inside={inside} onEnter={() => { setVaultRoom(null); setIntegrationsInside(false); setProfileRoom(null); setInside(true); setFirstPerson(true); setSelected(null); }} tab={libraryTab} onTab={setLibraryTab} kind={libraryKind} onKind={setLibraryKind} document={attachments.library} onDetach={() => attach('library')} targets={consultTargets} onConsult={consult} onChanged={changeAttachment} onChatState={state => reportChat('library', state)}/> : place.kind === 'workshop' ? <CodingSessions sessions={coding} discreet={false} now={Date.now()} compact/> : catalog && (place.id === 'mcp-center' ? <IntegrationsPanel catalog={catalog} inside={integrationsInside} onEnter={enterIntegrations} onSelect={select}/> : place.kind === 'vault' ? <VaultPanel key={place.id} vaultId={place.id} listing={vault.listing} error={vault.error} onRetry={vault.reload} inside={vaultRoom === place.id} onEnter={() => enterVault(place.id)} folder={vaultFolder} onFolder={setVaultFolder} onRead={id => openBook(place.id, id)} reading={book?.vault === place.id ? book.note : null} onCreated={id => { vault.reload(); openBook(place.id, id, true); }}/> : place.kind === 'service' ? <ResourcePanel key={place.id} id={place.id} catalog={catalog} onSelect={select} activity={hermesActivity.activity}/> : <HermesPanel key={place.id} id={place.id} catalog={catalog} onSelect={select} status={status} onConnected={() => setConnected(true)} tab={place.id === selected ? profileTab : 'chat'} onTab={setProfileTab} inside={profileRoom === place.id} onEnter={() => enterProfile(place.id)} activity={hermesActivity} document={attachments[place.id]} onDetach={() => attach(place.id)} onChatState={state => reportChat(place.id, state)}/>)}
+    </aside></ChatExpandContext.Provider>)}
+    {waitingPlace && <div className="approval-toast" role="alert"><span>{catalog?.profiles.find(profile => profile.id === waitingPlace.id)?.label ?? lumaName} espera tu permiso para usar una herramienta.</span><button onClick={() => openChat(waitingPlace.id)}>Ver conversación</button></div>}
     {firstPerson && kind === 'city' && <CityMinimap places={places} onSelect={select}/>}
     <CommandPalette commands={commands} open={paletteOpen} onOpen={setPaletteOpen} enabled={active}/>
     {bookOpen && book && vault.listing && <VaultBook vaultId={book.vault} vaultName={vault.listing.vault.name} noteId={book.note} notes={vault.listing.notes}
       onOpen={turnPage} onClose={closeBook} targets={consultTargets} onConsult={consult} onChanged={vault.reload} startEditing={book.edit}/>}
-    <footer className="statusbar"><span>● {lumaFooter(connected, status)}</span><span role="status" title="Dato real leído del estado del gateway de Hermes cada 15 s">◉ {hermesActivity.error ? 'Gateway Hermes · no se pudo leer su estado' : gatewaySummary(hermesActivity.activity)}</span><span>Paseos y peatones: ambiente, no tareas reales · sin llamadas a modelos</span></footer>
+    <footer className="statusbar"><span>● {lumaFooter(connected, status, lumaName)}</span><span role="status" title="Dato real leído del estado del gateway de Hermes cada 15 s">◉ {hermesActivity.error ? 'Gateway Hermes · no se pudo leer su estado' : gatewaySummary(hermesActivity.activity)}</span><span>Paseos y peatones: ambiente, no tareas reales · sin llamadas a modelos</span></footer>
   </main>;
 }
