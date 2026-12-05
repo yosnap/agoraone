@@ -4,6 +4,7 @@ import { ChatPanel, type ChatState } from './chat-panel';
 import { DocumentImport } from './document-import';
 import { useLumaName } from '../data/luma-name';
 import { DocumentActions } from './document-actions';
+import { DocumentReader } from './document-reader';
 import { ConsultWith, type ConsultTarget } from './consult-with';
 import './library.css';
 
@@ -29,7 +30,7 @@ export function LibraryPanel({ status, onConnected, inside, onEnter, tab, onTab,
   }, []);
   async function open(id: string) {
     setLoading(true); setError(''); setNotice(''); setReading(null);
-    try { setReading(await readDocument(id)); }
+    try { setReading(await readDocument(id)); onTab('chat'); }
     catch (e) { setError(e instanceof Error ? e.message : 'No se pudo leer el documento.'); }
     finally { setLoading(false); }
   }
@@ -45,7 +46,7 @@ export function LibraryPanel({ status, onConnected, inside, onEnter, tab, onTab,
     {tab === 'documents' && <section className="library-reader" aria-label="Catálogo de biblioteca">
       <DocumentImport onImported={document => {
         setCatalog(items => [...items, { id: document.id, title: document.title, kind: 'private' }]);
-        setQuery(''); setReading(document); setError('');
+        setQuery(''); setReading(document); setError(''); onTab('chat');
       }}/>
       <p className="library-permissions">Consulta con {lumaName} o un perfil · {catalog.filter(item => item.kind === 'example').length} ejemplos · {catalog.filter(item => item.kind === 'private').length} documentos propios</p>
       <label htmlFor="document-search">Buscar por título</label>
@@ -56,18 +57,18 @@ export function LibraryPanel({ status, onConnected, inside, onEnter, tab, onTab,
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {loading && <p role="status">Leyendo documento…</p>}
-      {reading && <article className="document-preview"><h3>{reading.title}</h3><small>ID: {reading.id} · versión {reading.revision.slice(0, 8)}</small><pre>{reading.content}</pre>
-        {catalog.some(item => item.id === reading.id && item.kind === 'private') && <DocumentActions key={reading.id} document={reading} onRenamed={updated => {
-          setReading(updated); setCatalog(items => items.map(item => item.id === updated.id ? { ...item, title: updated.title } : item));
-          onChanged(updated.id, updated);
-          setNotice('Nombre actualizado. El contenido y el original no han cambiado.');
-        }} onDeleted={() => {
-          setCatalog(items => items.filter(item => item.id !== reading.id));
-          onChanged(reading.id);
-          setReading(null); setNotice('Copia eliminada de la biblioteca. El original y las conversaciones se conservan.');
-        }}/>} 
-        <ConsultWith what="este documento" targets={targets} onConsult={target => onConsult(reading, target)}/>
-      </article>}
     </section>}
+    {reading && <DocumentReader document={reading} onClose={() => setReading(null)}>
+      {catalog.some(item => item.id === reading.id && item.kind === 'private') && <DocumentActions key={reading.id} document={reading} onRenamed={updated => {
+        setReading(updated); setCatalog(items => items.map(item => item.id === updated.id ? { ...item, title: updated.title } : item));
+        onChanged(updated.id, updated);
+        setNotice('Nombre actualizado. El contenido y el original no han cambiado.');
+      }} onDeleted={() => {
+        setCatalog(items => items.filter(item => item.id !== reading.id));
+        onChanged(reading.id);
+        setReading(null); setNotice('Copia eliminada de la biblioteca. El original y las conversaciones se conservan.');
+      }}/>}
+      <ConsultWith what="este documento" targets={targets} onConsult={target => onConsult(reading, target)}/>
+    </DocumentReader>}
   </div>;
 }
