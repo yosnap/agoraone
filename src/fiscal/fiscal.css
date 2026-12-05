@@ -3,6 +3,9 @@
 .fiscal-totals { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-bottom:12px }
 .fiscal-totals .card { gap:4px }
 .fiscal-totals strong { font-size:24px; font-weight:600; color:var(--c-173d3c) }
+.fiscal-vat-lines { display:flex; flex-direction:column; gap:10px; margin-top:10px }
+.fiscal-vat-line { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) auto; gap:10px; align-items:end }
+.fiscal-vat-actions { display:flex; justify-content:flex-end; margin-top:10px }
 .fiscal-warning { font-size:12px; padding:9px 11px; border-radius:8px; background:var(--c-f3e6c4); color:var(--c-7a5717); margin:0 0 8px }
 .fiscal-actions { margin:12px 0 20px }
 .page.fiscal h2 { margin:36px 0 14px }
@@ -32,6 +35,7 @@
 .fiscal-manual { margin:12px 0 16px; gap:10px }
 .fiscal-manual h2 { margin:0 !important }
 .fiscal-manual-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px }
+.fiscal-warning { font-size:11px; padding:9px 11px; border-radius:8px; background:var(--c-f3e6c4); color:var(--c-7a5717); margin:0 }
 .fiscal-edit { padding:4px 9px; font-size:11px; white-space:nowrap }
 .bot-inbox { margin:6px 0 4px }
 .bot-inbox-line { display:flex; flex-wrap:wrap; align-items:center; gap:8px }

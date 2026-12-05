@@ -5,6 +5,7 @@ import {
 } from '../api/core';
 import { LoadError } from '../ui/load-state';
 import { DocumentFields, FolderChoice, place } from '../inbox/filing-fields';
+import { withWorked } from './invoice-breakdown';
 import { BotInbox } from './bot-inbox';
 import { followUpload, RECEIVED, stopFollowing, useUpload } from './upload-watch';
 import '../inbox/inbox.css';
@@ -70,7 +71,8 @@ export function ReceiptsPanel({ onNote }: { onNote: (note: string) => void }) {
 
 function ReceiptCard({ receipt, folders, onDone }: { receipt: Receipt; folders: FiscalFolder[]; onDone: (note: string) => void }) {
   const [fields, setFields] = useState<InvoiceFields>({ supplier: receipt.fields.supplier ?? '', taxId: receipt.fields.taxId ?? null,
-    issuedOn: receipt.fields.issuedOn ?? today(), total: receipt.fields.total ?? '', currency: receipt.fields.currency ?? 'EUR' });
+    issuedOn: receipt.fields.issuedOn ?? today(), total: receipt.fields.total ?? '', currency: receipt.fields.currency ?? 'EUR',
+    number: '', base: '', vatRate: '', vat: '', withholdingRate: '', withholding: '', vatLines: [] });
   // One that came through a folder's «Recibos por revisar» starts in that folder.
   const [picked, setFolderId] = useState<number | null>(receipt.inboxFolder);
   const folderId = picked ?? (folders.length === 1 ? folders[0].id : null);
@@ -90,18 +92,23 @@ function ReceiptCard({ receipt, folders, onDone }: { receipt: Receipt; folders: 
     return () => { gone = true; if (url) URL.revokeObjectURL(url); };
   }).current;
   const [reading, setReading] = useState(false);
+  const [readNote, setReadNote] = useState('');
   const read = async () => {
-    setReading(true); setError('');
+    setReading(true); setError(''); setReadNote('');
     try {
       const found = await readReceipt(receipt.id);
       setFields(current => ({ supplier: found.supplier || current.supplier, taxId: found.taxId ?? current.taxId, issuedOn: found.issuedOn || current.issuedOn,
-        total: found.total || current.total, currency: found.currency || current.currency }));
+        total: found.total || current.total, currency: found.currency || current.currency, number: found.number || current.number,
+        base: found.base || current.base, vatRate: found.vatRate || current.vatRate, vat: found.vat || current.vat,
+        withholdingRate: found.withholdingRate || current.withholdingRate, withholding: found.withholding || current.withholding,
+        vatLines: found.vatLines?.length ? found.vatLines : current.vatLines }));
+      setReadNote(found.warning ?? '');
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudieron leer los datos.'); } finally { setReading(false); }
   };
   const file = async () => {
     if (!folder) return;
     setBusy(true); setError('');
-    try { onDone(`Recibo archivado en ${(await fileReceipt(receipt.id, folder.id, category, fields)).path}.`); }
+    try { onDone(`Recibo archivado en ${(await fileReceipt(receipt.id, folder.id, category, withWorked(fields))).path}.`); }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo archivar.'); } finally { setBusy(false); }
   };
   return <li className="card inbox-card">
@@ -116,7 +123,7 @@ function ReceiptCard({ receipt, folders, onDone }: { receipt: Receipt; folders: 
       </button>
       <div className="receipt-read">
         <button type="button" className="button" disabled={reading} onClick={() => void read()}>{reading ? 'Leyendo con Claude…' : 'Leer los datos con Claude'}</button>
-        <small className="muted">Rellena el formulario para que lo revises; no guarda nada.</small>
+        <small className="muted">Rellena el formulario con la factura completa (IVA incluido) para que lo revises; no guarda nada.</small>
       </div>
     </div>
     {folders.length === 0 ? <p className="muted">Añade primero una carpeta fiscal en Ajustes.</p> : <>
@@ -129,6 +136,7 @@ function ReceiptCard({ receipt, folders, onDone }: { receipt: Receipt; folders: 
         onClick={() => void file()}>{busy ? 'Archivando…' : 'Archivar el recibo'}</button>
       <button type="button" className="button" onClick={() => void dismissReceipt(receipt.id).then(() => onDone('Recibo descartado.')).catch(() => setError('No se pudo descartar.'))}>Descartar</button>
     </div>
+    {readNote && <p className="fiscal-warning" role="status">{readNote}</p>}
     {error && <LoadError message={error}/>}
   </li>;
 }

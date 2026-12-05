@@ -59,13 +59,24 @@ class Source(BaseModel):
     url: str | None = Field(default=None, max_length=500)
 
 
+class VatLine(BaseModel):
+    rate: str | None = Field(default=None, max_length=8)  # percent, as typed
+    base: str | None = Field(default=None, max_length=20)
+    vat: str | None = Field(default=None, max_length=20)
+
+
 class Fields(BaseModel):
     supplier: str = Field(min_length=1, max_length=120)
     taxId: str | None = Field(default=None, min_length=4, max_length=20)
     issuedOn: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     total: str = Field(min_length=1, max_length=20)
+    number: str | None = Field(default=None, max_length=40)
     base: str | None = Field(default=None, max_length=20)
+    vatRate: str | None = Field(default=None, max_length=8)  # percent, as typed (10 or 10,5)
     vat: str | None = Field(default=None, max_length=20)
+    withholdingRate: str | None = Field(default=None, max_length=8)
+    withholding: str | None = Field(default=None, max_length=20)
+    vatLines: list[VatLine] = Field(default_factory=list, max_length=8)
     currency: str = Field(default="EUR", pattern=r"^[A-Za-z]{3}$")
     notes: str | None = Field(default=None, max_length=500)
 
@@ -761,9 +772,7 @@ def fiscal_router(settings: Settings, secrets) -> APIRouter:
             found = reader.image(jpeg)
             if not found:
                 raise fiscal.FiscalError("No se han podido leer los datos: escríbelos mirando el recibo.")
-            total = found.get("total")
-            return {"supplier": found.get("issuer") or "", "taxId": found.get("issuerTaxId"), "issuedOn": found.get("issuedOn"),
-                    "total": f"{total:.2f}".replace(".", ",") if isinstance(total, (int, float)) else "", "currency": found.get("currency") or "EUR"}
+            return fiscal.read_for_form(found)
         try:
             return await db(work)
         except fiscal.FiscalError as error:
