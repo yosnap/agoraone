@@ -3,6 +3,7 @@
 //! answer in AgoraOne. Same rules as the former server/conversations.ts, hermes-adapter.ts,
 //! hermes-agent-adapter.ts and profile-context.ts.
 
+pub mod luma_settings;
 pub mod routes;
 pub mod store;
 pub mod worker;
@@ -143,6 +144,7 @@ pub fn luma_adapter(location: HermesLocation, data: PathBuf) -> Adapter {
             crate::platform::create_dir_mode(&home, true, 0o700).map_err(|_| worker::FAILURE.to_string())?;
             let env = luma_env(&location, &home);
             let mut payload = json!({ "sessionId": turn.session_id, "message": turn.message, "history": history(&turn), "action": "chat" });
+            payload["luma"] = serde_json::to_value(luma_settings::load(&data)).unwrap_or_default();
             if let Some(document) = &turn.document {
                 payload["document"] = serde_json::to_value(document).unwrap_or_default();
             }

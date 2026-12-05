@@ -193,6 +193,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/library/imports", post(library::routes::import).layer(DefaultBodyLimit::max(8 * 1024 * 1024)).fallback(library::routes::not_allowed))
         .route("/api/library", any(library::routes::not_allowed))
         .route("/api/library/{*rest}", any(library::routes::not_allowed))
+        .route("/api/luma", get(chat::luma_settings::read).put(chat::luma_settings::write))
         .route("/api/conversations", post(chat::routes::create))
         .route("/api/conversations/{id}", get(chat::routes::read))
         .route("/api/conversations/{id}/messages", post(chat::routes::send))
