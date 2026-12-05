@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { createVaultFile } from '../api/client';
 import { fetchMailFile, getMailSources, saveRepoFile, type MailFile, type MailSources } from '../api/core';
 import { vaultName } from './project-note-text';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 export type Chosen = { parts: number[]; urls: string[] };
 type Where = { kind: 'vault'; vaultId: string; folder: string } | { kind: 'repo'; client: string; project: string; folder: string };
@@ -68,12 +69,10 @@ export function NoteFiles({ itemId, chosen, locked, onChange, onSources }: {
 }) {
   const [sources, setSources] = useState<MailSources | null>(null);
   const [error, setError] = useState('');
-  const asked = useRef(false);
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     void getMailSources(itemId).then(found => { setSources(found); onSources(found); })
       .catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer los adjuntos.'));
-  }
+  });
   if (error) return <small className="muted">{error}</small>;
   if (!sources || (!sources.attachments.length && !sources.links.length)) return null;
   const toggle = <T,>(list: T[], value: T, on: boolean) => on ? [...list, value] : list.filter(v => v !== value);

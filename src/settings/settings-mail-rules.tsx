@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   changeMailRule, createMailRule, deleteMailRule, getMailAccounts, getMailRules, getScopes, levelLabels,
   type Level, type MailAccount, type MailRule, type MailRuleAction, type Scope,
@@ -7,6 +7,7 @@ import { actionLabels } from '../inbox/inbox-labels';
 import { LoadError, Loading } from '../ui/load-state';
 import { ModernSelect } from '../ui/modern-select';
 import { ActionButton } from '../ui/action-button';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const actions = (Object.keys(actionLabels) as MailRuleAction[]).map(value => ({ value, label: actionLabels[value] }));
 const levels = [{ value: '', label: 'El de la cuenta' }, ...(['local_only', 'private'] as Level[]).map(value => ({ value, label: levelLabels[value] }))];
@@ -22,12 +23,10 @@ export function MailRulesCard() {
   const [removing, setRemoving] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
-  const asked = useRef(false);
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     Promise.all([getMailRules(), getMailAccounts(), getScopes()]).then(([found, list, known]) => { setRules(found.rules); setAccounts(list.accounts); setScopes(known.scopes); })
       .catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer las reglas.'));
-  }
+  });
   const act = async (work: () => Promise<{ rules: MailRule[] }>, done: string) => {
     setError(''); setNote('');
     try { setRules((await work()).rules); setNote(done); return true; }

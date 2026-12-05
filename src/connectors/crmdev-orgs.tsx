@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { addCrmdevOrg, changeCrmdevOrg, forgetCrmdevOrg, getCrmdevOrgs, testCrmdevOrg, type CrmdevOrg } from '../api/crmdev';
 import { ActionButton } from '../ui/action-button';
 import { LoadError } from '../ui/load-state';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const when = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Madrid' });
 const read = (org: CrmdevOrg) => org.fetchedAt === null ? 'sin leer todavía'
@@ -17,9 +18,8 @@ export function CrmdevOrgs() {
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const asked = useRef(false);
   const load = () => { getCrmdevOrgs().then(found => setOrgs(found.orgs)).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer las organizaciones.')); };
-  if (!asked.current) { asked.current = true; load(); }
+  useMountEffect(() => { load(); });
   const act = async (work: () => Promise<{ orgs?: CrmdevOrg[]; warning?: string } | unknown>, done: string) => {
     setBusy(true); setError(''); setNote('');
     try {

@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { ApiError } from '../api/client';
 import { createEvent, createReminder, getCalendars, getCalendarStatus, type CalendarInfo, type CalendarStatus } from '../api/core';
 import { LoadError } from '../ui/load-state';
 import { ModernSelect } from '../ui/modern-select';
 import { calendarDestination, calendarOption } from './calendar-target';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 type Clash = { title: string; start: string; end: string };
 const two = (n: number) => String(n).padStart(2, '0');
@@ -36,16 +37,14 @@ export function EventForm({ initial, inboxId, chatId, discreet = false, onDone, 
   const [clashes, setClashes] = useState<Clash[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const asked = useRef(false);
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     Promise.all([getCalendars(), getCalendarStatus()]).then(([found, access]) => {
       setCalendars(found.calendars.filter(c => c.writable && !c.hidden));
       setStatus(access);
       if (found.problem) setError(found.problem);
     })
       .catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer los calendarios.'));
-  }
+  });
   const options = calendars.filter(c => c.kind === kind);
   const reminders = status?.reminders === 'granted';
   const nativeDefault = kind === 'reminder' ? reminders : (status?.nativeEvents ?? status?.events) === 'granted';

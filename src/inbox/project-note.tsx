@@ -14,6 +14,7 @@ import { filesSection, NoteFiles, saveFiles, type Chosen } from './note-files';
 import { RepoFolderPicker } from './repo-note';
 import { ActionButton } from '../ui/action-button';
 import { hereLabel } from '../ui/platform';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 type Vault = { id: string; name: string; folders: string[] };
 const NO_PROJECT = '';
@@ -56,7 +57,6 @@ export function ProjectNote({ origin: item, onDone, onCancel }: { origin: CardOr
   const [made, setMade] = useState<{ folder: string; title: string } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const asked = useRef(false);
 
   const vault = vaults?.find(v => v.id === vaultId);
   const known = central.find(c => c.name === client);
@@ -75,8 +75,7 @@ export function ProjectNote({ origin: item, onDone, onCancel }: { origin: CardOr
     setFolder(next);
     if (!touched.title) setTitle(noteTitle(next || client || 'Cliente', item.subject, item.sentAt));
   };
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     void getClients().then(found => setCentral(found.clients)).catch(() => undefined);  // unreadable: the mail's own client is still offered
     (async () => {
       const catalog = await getHermesCatalog();
@@ -91,7 +90,7 @@ export function ProjectNote({ origin: item, onDone, onCancel }: { origin: CardOr
       // A title even without a vault (a note only for the repository); the vault's folder suggestion replaces it.
       setTitle(current => current || noteTitle(client || 'Cliente', item.subject, item.sentAt));
     })().catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer los vaults.'));
-  }
+  });
 
   const clientOptions = [...new Set([...central.map(c => c.name), ...(item.client ? [item.client.name] : [])])]
     .sort((a, b) => a.localeCompare(b, 'es')).map(name => ({ value: name, label: name }));

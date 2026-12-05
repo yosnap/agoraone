@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { getVaultReview, type ReviewNote, type VaultReview } from '../api/core';
 import { LoadError, Loading } from '../ui/load-state';
 import { keystoreName } from '../ui/platform';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 function Notes({ notes, onRead }: { notes: ReviewNote[]; onRead: (key: string) => void }) {
   return <ul className="review-notes">{notes.map(note => <li key={note.key}><button type="button" onClick={() => onRead(note.key)}>
@@ -23,12 +24,11 @@ const ASK = 'Revisa cómo está ordenado mi vault y propón un primer lote de ca
 export function VaultReviewPanel({ discreet, onRead, onClose, onAsk }: { discreet: boolean; onRead: (key: string) => void; onClose: () => void; onAsk?: (question: string) => void }) {
   const [found, setFound] = useState<VaultReview | null>(null);
   const [error, setError] = useState('');
-  const asked = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   const close = () => dialog.current?.close();
   const read = (key: string) => { close(); onRead(key); };
-  if (!asked.current) { asked.current = true; void getVaultReview(discreet).then(setFound).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo revisar.')); }
+  useMountEffect(() => { void getVaultReview(discreet).then(setFound).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo revisar.')); });
   return <dialog ref={dialog} className="vault-review" role="dialog" aria-modal="true" aria-labelledby="review-title" onClose={onClose}>
     <div className="first-run-panel review-panel">
       <div className="first-run-head"><span className="eyebrow">CEREBRO · REVISIÓN</span><button type="button" className="button" onClick={close}>Cerrar</button></div>

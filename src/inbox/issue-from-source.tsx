@@ -5,6 +5,7 @@ import { IssueToOrca } from '../orca/issue-to-orca';
 import { useOrcaProjects } from '../orca/orca-projects';
 import { ModernSelect } from '../ui/modern-select';
 import { ActionButton } from '../ui/action-button';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 type Target = { repo: string | null; visibility: 'public' | 'private' | 'internal' | null };
 const keyOf = (client: string, project: string) => JSON.stringify([client, project]);
@@ -25,7 +26,6 @@ export function IssueFromSource({ source, client: firstClient, project: firstPro
   const [busy, setBusy] = useState(false);
   const orca = useOrcaProjects();
   const [centralOn, setCentralOn] = useState(true);
-  const asked = useRef(false);
   const latest = useRef('');  // the project chosen last: an older answer must not paint its repository's warning
   const look = (key: string) => {
     setChosen(key); setTarget(null); latest.current = key;
@@ -33,8 +33,7 @@ export function IssueFromSource({ source, client: firstClient, project: firstPro
     void getIssueTarget(client, project).then(found => { if (latest.current === key) setTarget(found); })
       .catch(() => { if (latest.current === key) setTarget({ repo: null, visibility: null }); });
   };
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     void getClients().then(found => {
       const list = found.clients.flatMap(c => c.projects.filter(p => p.repo).map(p => ({ client: c.name, project: p.name })));
       setCentralOn(found.central.on);
@@ -42,7 +41,7 @@ export function IssueFromSource({ source, client: firstClient, project: firstPro
       const first = list.find(p => p.client === firstClient && p.project === firstProject) ?? list.find(p => p.client === firstClient) ?? list[0];  // the mail's own project first
       if (first) look(keyOf(first.client, first.project));
     }).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer tus clientes.'));
-  }
+  });
   const create = async () => {
     const [client, project] = JSON.parse(chosen) as [string, string];
     setBusy(true); setError('');

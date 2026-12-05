@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useState } from 'react';
 import { getHermesSummary } from '../api/client';
 import { getClientProjects, type ClientProjects } from '../api/core';
 import { LoadError, Loading } from '../ui/load-state';
@@ -7,6 +7,7 @@ import { useOrcaState } from '../orca/orca-projects';
 import { projectKey } from './project-key';
 import { count } from './work-format';
 import { ActionButton } from '../ui/action-button';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 type Period = '24h' | '7d' | '30d';
 const statuses: Record<string, string> = { ACTIVE: 'activo', MAINTENANCE: 'mantenimiento', DORMANT: 'parado', ARCHIVED: 'archivado' };
@@ -23,16 +24,14 @@ export function ClientProjectsSection({ period, discreet }: { period: Period; di
   const [onlyActive, setOnlyActive] = useState(true);
   const [orca, setOrca] = useState<string | null>(null);
   const { projects: orcaProjects, problem: orcaProblem } = useOrcaState();
-  const asked = useRef(false);
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     getClientProjects().then(setData).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer los proyectos.'));
     getHermesSummary().then(summary => {
       const byKey = new Map<string, number>();
       for (const p of summary.projects) if (projectKey(p.project)) byKey.set(projectKey(p.project), (byKey.get(projectKey(p.project)) ?? 0) + p.tokens);
       setHermes(byKey);
     }).catch(() => setHermesFailed(true));
-  }
+  });
   const label = period === '24h' ? '24 h' : period === '7d' ? '7 días' : '30 días';
   if (error) return <LoadError message={error}/>;
   if (!data) return <Loading label="Leyendo los proyectos de Central" lines={3}/>;

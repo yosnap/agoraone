@@ -3,6 +3,7 @@ import { getDoctor, getInstallJob, installPiece, type DoctorPiece, type InstallJ
 import { LoadError, Loading } from '../ui/load-state';
 import { showFirstRunAgain } from '../shell/first-run';
 import { ActionButton } from '../ui/action-button';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const labels: Record<DoctorPiece['state'], string> = { ok: 'Instalado', missing: 'Falta', optional: 'Opcional' };
 const COMPATIBLE = new Set(['codex', 'gemini', 'opencode', 'cursor']);
@@ -49,7 +50,6 @@ function Group({ title, pieces, busy, onStart }: { title: string; pieces: Doctor
 export function InstallSettingsCard() {
   const [found, setFound] = useState<Awaited<ReturnType<typeof getDoctor>> | null>(null);
   const [error, setError] = useState('');
-  const asked = useRef(false);
   const load = () => { setError(''); void getDoctor().then(setFound).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo comprobar.')); };
   const pieces = found?.pieces ?? [];
   const [job, setJob] = useState<InstallJob | null>(null);
@@ -66,7 +66,7 @@ export function InstallSettingsCard() {
     setError('');
     try { setJob((await installPiece(id)).job); follow(); } catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo empezar.'); }
   };
-  if (!asked.current) { asked.current = true; load(); void getInstallJob().then(({ job: current }) => { setJob(current); if (current?.state === 'running') follow(); }).catch(() => undefined); }
+  useMountEffect(() => { load(); void getInstallJob().then(({ job: current }) => { setJob(current); if (current?.state === 'running') follow(); }).catch(() => undefined); });
   const busy = job?.state === 'running';
   return <article className="card" aria-labelledby="install-title">
     <div className="card-head"><h2 id="install-title">Qué tengo instalado</h2>

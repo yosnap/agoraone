@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { getMicrosoftClient, getMicrosoftSignIn, putMicrosoftClient, startMicrosoftSignIn, type MicrosoftSignIn } from '../api/core';
 import { LoadError } from '../ui/load-state';
 import { ActionButton } from '../ui/action-button';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 /** The user's own Microsoft app registration (its id is public, not a secret), with the steps to create it. */
 export function MicrosoftClientField() {
@@ -10,8 +11,7 @@ export function MicrosoftClientField() {
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [editing, setEditing] = useState(false);
-  const asked = useRef(false);
-  if (!asked.current) { asked.current = true; getMicrosoftClient().then(data => setClientId(data.clientId)).catch(() => setClientId(null)); }
+  useMountEffect(() => { getMicrosoftClient().then(data => setClientId(data.clientId)).catch(() => setClientId(null)); });
   const save = async (value: string | null) => {
     setError(''); setNote('');
     try { setClientId((await putMicrosoftClient(value)).clientId); setDraft(''); setEditing(false); setNote(value ? 'Identificador guardado.' : 'Identificador borrado.'); }
@@ -45,7 +45,6 @@ export function MicrosoftConnect({ accountId, connected, onDone }: { accountId: 
   // Polling stops when the card leaves the screen, when the code expires or after a few failed reads.
   const live = useRef(true);
   const timer = useRef<number | undefined>(undefined);
-  const asked = useRef(false);
   // A stable callback ref (a new function each render would detach and stop the polling on every render).
   const holder = useRef((node: HTMLDivElement | null) => {
     live.current = node !== null;
@@ -63,10 +62,9 @@ export function MicrosoftConnect({ accountId, connected, onDone }: { accountId: 
     }, 3000);
   };
   // A sign-in already in progress (the page was reloaded meanwhile) shows its code again.
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     getMicrosoftSignIn(accountId).then(state => { if (live.current && state.state === 'waiting') { setSignIn(state); follow(); } }).catch(() => undefined);
-  }
+  });
   const start = async () => {
     setError('');
     try { const state = await startMicrosoftSignIn(accountId); setSignIn(state); follow(); }

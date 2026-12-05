@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { approveAlert, dismissAlert, getWatchedAlerts, isNoticeOnly, canApprove, settledText, canAssign, approveLabel, approveNote, approvedNote, cappedNote, type WatchedAlert } from '../api/central-alerts';
 import { LoadError } from '../ui/load-state';
 import { AssignAlert } from './assign-alert';
 import { IssueVisibilityNotice } from './issue-visibility-notice';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 /** A critical alert from Central: the exact errand that would go to the Orca bot (text as data) and the two buttons. */
 export function CentralAlertCard({ alert, busy, onApprove, onDismiss, onFrozen, onError }: { alert: WatchedAlert; busy: boolean; onApprove: () => void; onDismiss: () => void;
@@ -33,9 +34,8 @@ export function CentralAlerts({ onNote }: { onNote: (text: string) => void }) {
   const [alerts, setAlerts] = useState<WatchedAlert[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const asked = useRef(false);
   const load = () => { getWatchedAlerts().then(data => setAlerts(data.alerts)).catch(() => setAlerts([])); };
-  if (!asked.current) { asked.current = true; load(); }
+  useMountEffect(() => { load(); });
   const act = async (work: () => Promise<unknown>, said: string) => {
     setBusy(true); setError('');
     try { await work(); onNote(said); load(); }

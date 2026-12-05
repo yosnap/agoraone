@@ -1,8 +1,9 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { ApiError } from '../api/client';
 import { changeCalendarEvent, getCalendarEvent, type EventDetail } from '../api/core';
 import { LoadError, Loading } from '../ui/load-state';
 import { hourMinute, localInput } from './event-form';
+import { useKeyedEffect } from '../ui/use-mount-effect';
 
 type Clash = { title: string; start: string; end: string };
 const statusLabel = { accepted: 'acepta', declined: 'no va', tentative: 'quizá', pending: 'sin responder' };
@@ -39,13 +40,11 @@ export function EventDetailCard({ id, discreet, onClose, onChanged, onRecord }: 
   const [form, setForm] = useState<{ title: string; start: string; end: string; allDay: boolean; location: string; notes: string } | null>(null);
   const [clashes, setClashes] = useState<Clash[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const asked = useRef('');
-  if (asked.current !== id) {
-    asked.current = id;
+  useKeyedEffect(id, current => {
     setDetail(null); setError(''); setForm(null); setClashes(null);
-    void getCalendarEvent(id).then(found => { if (asked.current === id) setDetail(found); })
-      .catch(failure => { if (asked.current === id) setError(failure instanceof Error ? failure.message : 'No se pudo leer el evento.'); });
-  }
+    void getCalendarEvent(id).then(found => { if (current()) setDetail(found); })
+      .catch(failure => { if (current()) setError(failure instanceof Error ? failure.message : 'No se pudo leer el evento.'); });
+  });
   const edit = (found: EventDetail) => setForm({ title: found.title, start: localInput(new Date(found.start)), end: localInput(new Date(found.end)),
     allDay: found.allDay, location: found.location ?? '', notes: found.notes ?? '' });
   const save = async (overlapOk: boolean) => {

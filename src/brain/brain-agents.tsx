@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getHermesActivity, getHermesWork } from '../api/client';
 import type { HermesActivity } from '../../shared/hermes-activity';
 import { ago, BLOCKED, describe, outcomeLabel, RUNNING, until } from '../agents/agent-lines';
 import type { HermesWork } from '../../shared/hermes-work';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 /** «Agentes» at the brain's side (1.4, after gbrain's activity log): the commissions in progress on Hermes'
  * kanban, who has them and since when, and the last things the profiles did in 24 h with how they ended
@@ -10,12 +11,10 @@ import type { HermesWork } from '../../shared/hermes-work';
 export function BrainAgents() {
   const [work, setWork] = useState<HermesWork | null>(null);
   const [activity, setActivity] = useState<HermesActivity | null>(null);
-  const asked = useRef(false);
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     void getHermesWork().then(setWork).catch(() => setWork(null));
     void getHermesActivity().then(setActivity).catch(() => setActivity(null));
-  }
+  });
   const name = (id: string | null) => (id && work?.profiles[id]?.name) || id || 'sin asignar';
   const cards = work?.board?.cards ?? [];
   const running = cards.filter(card => RUNNING.has(card.status)).slice(0, 4);

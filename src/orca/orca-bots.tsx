@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { createOrcaMailbox, getOrcaBots, type OrcaBots } from '../api/orca-bots';
 import { ActionButton } from '../ui/action-button';
 import type { Section } from '../shell/shell-state';
 import { BotRequests } from './orca-bot-requests';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const mailboxText = { ready: 'Listo', missing: 'Sin crear', broken: 'No se puede usar' } as const;
 
@@ -13,9 +14,8 @@ export function OrcaBotsPanel({ discreet, onOpen }: { discreet: boolean; onOpen:
   const [data, setData] = useState<OrcaBots | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const asked = useRef(false);
   const load = () => { void getOrcaBots().then(setData).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo leer Orca.')); };
-  if (!asked.current) { asked.current = true; load(); }
+  useMountEffect(() => { load(); });
   if (!data || !data.on) return null;
   const create = async () => {
     setBusy(true); setError('');

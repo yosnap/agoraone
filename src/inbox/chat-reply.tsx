@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useAssistantName } from '../assistant/assistant-name';
 import { ApiError } from '../api/client';
 import { composeChat, getChatReply, previewChat, sendChat, type ChatPreview, type ChatReplyDraft, type ChatSummary } from '../api/core';
@@ -6,6 +6,7 @@ import { LoadError, Loading } from '../ui/load-state';
 import { closedReason, counter, META_COST_NOTICE, READ_NOTICE, UNSURE_NOTICE, windowText } from './chat-reply-text';
 import { ActionButton } from '../ui/action-button';
 import { hereLabel } from '../ui/platform';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const levelWords = { private: 'privada', local_only: `solo de ${hereLabel}` } as const;
 
@@ -94,12 +95,10 @@ export function ChatReply({ item, initialText, onDone, onCancel }: {
   const [unsure, setUnsure] = useState(false);
   // Watson's last text, so a second «Redactar» replaces it instead of piling both up.
   const [written, setWritten] = useState('');
-  const asked = useRef(false);
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     getChatReply(item.id).then(found => { setReply(found); setText(initialText ?? found.text); })
       .catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo preparar la respuesta.'));
-  }
+  });
   const run = async (label: string, work: () => Promise<void>) => {
     setBusy(label); setError('');
     try { await work(); } catch (failure) {
