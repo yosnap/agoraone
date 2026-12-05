@@ -10,19 +10,23 @@ const EVERY = 60_000;
 export function AlertToasts({ discreet }: { discreet: boolean }) {
   const [shown, setShown] = useState<DueAlert[]>([]);
   useMountEffect(() => {
+    let timer: number | undefined;
+    let gone = false;
     const check = async () => {
       if (document.visibilityState === 'visible' && document.hasFocus()) {
         try {
           const due = (await getDueAlerts()).notifications;
           if (due.length) {
+            if (gone) return;
             setShown(current => [...current.filter(a => !due.some(d => d.key === a.key)), ...due].slice(-5));
             await ackAlerts(due.map(a => a.key));
           }
         } catch { /* the next minute tries again */ }
       }
-      window.setTimeout(() => void check(), EVERY);
+      if (!gone) timer = window.setTimeout(() => void check(), EVERY);
     };
-    window.setTimeout(() => void check(), 5000);
+    timer = window.setTimeout(() => void check(), 5000);
+    return () => { gone = true; window.clearTimeout(timer); };
   });
   if (!shown.length) return null;
   const kinds: Record<DueAlert['kind'], string> = { call: 'Llamada perdida', meeting: 'Reunión próxima', commitment: 'Plazo de un correo', summary: 'Tu día' };

@@ -21,7 +21,10 @@ export function WatsonVoiceChoice() {
   useMountEffect(() => {
     void getTts().then(setView).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo leer la voz.'));
     // macOS hands its voice list over a moment later.
-    if (typeof speechSynthesis !== 'undefined') speechSynthesis.addEventListener('voiceschanged', () => setMac(spanishMacVoices()));
+    if (typeof speechSynthesis === 'undefined') return undefined;
+    const update = () => setMac(spanishMacVoices());
+    speechSynthesis.addEventListener('voiceschanged', update);
+    return () => speechSynthesis.removeEventListener('voiceschanged', update);
   });
   const save = async (changes: Partial<TtsSettings>) => {
     setError('');
