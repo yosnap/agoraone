@@ -48,8 +48,8 @@ try {
   await page.getByRole('button', { name: 'Conversación', exact: true }).click();
   assert.equal(await page.locator('.document-attached').count(), 0);
   await page.getByRole('button', { name: 'Documentos', exact: true }).click();
-  await page.getByRole('button', { name: 'Bienvenida a la biblioteca', exact: false }).click();
-  await page.getByRole('heading', { name: 'Bienvenida a la biblioteca' }).waitFor();
+  await page.getByRole('button', { name: 'Guía rápida de AgoraOne', exact: false }).click();
+  await page.getByRole('heading', { name: 'Guía rápida de AgoraOne' }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Eliminar copia', exact: true }).count(), 0);
   assert.equal(inference, 0); assert.deepEqual(errors, []);
   console.log('Renombrar, cancelar, persistir, eliminar, retirar adjunto, ejemplos protegidos y móvil: OK. Sin inferencia.');

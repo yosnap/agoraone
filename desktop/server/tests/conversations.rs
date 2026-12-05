@@ -59,7 +59,7 @@ fn fixture(setup: impl FnOnce(&Path) -> (Option<PathBuf>, Option<PathBuf>), adap
     let base = canonicalize(dir.path()).unwrap();
     let examples = base.join("ejemplos");
     fs::create_dir(&examples).unwrap();
-    fs::write(examples.join("bienvenida.txt"), "Clave del ejemplo: FARO-274").unwrap();
+    fs::write(examples.join("guia-biblioteca-luma.txt"), "Clave del ejemplo: FARO-274").unwrap();
     let (hermes, registry) = setup(&base);
     let root = hermes.unwrap_or_else(|| base.join("sin-hermes"));
     let location = HermesLocation { root, installation: "/not-installed".into(), python: PathBuf::new(), source: "test".into() };
@@ -296,12 +296,12 @@ async fn chat_de_perfiles_identidad_memoria_aislamiento_y_revocacion() {
     assert_eq!(turns[2].history.len(), 2);
     assert!(turns[2].profile.as_ref().unwrap().files.iter().any(|file| file.content == "Memoria actualizada"));
     // A profile can be consulted about a document too: the turn carries both its identity and the document.
-    let with_document = f.post(&a_messages, json!({ "message": "resume", "documentId": "welcome" })).await.1;
+    let with_document = f.post(&a_messages, json!({ "message": "resume", "documentId": "library-guide" })).await.1;
     let turns = f.turns();
-    assert_eq!(turns[3].document.as_ref().unwrap().id, "welcome");
+    assert_eq!(turns[3].document.as_ref().unwrap().id, "library-guide");
     let all = with_document["messages"].as_array().unwrap();
     let asked = &all[all.len() - 2];
-    assert_eq!((asked["sources"][0]["id"].as_str(), asked["identity"]["profileId"].as_str()), (Some("welcome"), Some(alpha.as_str())));
+    assert_eq!((asked["sources"][0]["id"].as_str(), asked["identity"]["profileId"].as_str()), (Some("library-guide"), Some(alpha.as_str())));
     let before = f.turns().len();
     fs::remove_file(root.join("alpha/SOUL.md")).unwrap();
     symlink(root.join("beta/SOUL.md"), root.join("alpha/SOUL.md")).unwrap();
@@ -399,11 +399,11 @@ async fn documentos_por_id_y_cada_turno_revalida_el_archivo() {
     let id = f.luma().await;
     let path = format!("/api/conversations/{id}/messages");
     assert_eq!(f.post(&path, json!({ "message": "lee", "documentId": "../.env" })).await.0, StatusCode::FORBIDDEN);
-    assert_eq!(f.post(&path, json!({ "message": "lee", "documentId": "welcome", "document": { "content": "falso" } })).await.0, StatusCode::BAD_REQUEST);
-    assert_eq!(f.post_as(&path, json!({ "message": "lee", "documentId": "welcome" }), OTHER).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(f.post(&path, json!({ "message": "lee", "documentId": "library-guide", "document": { "content": "falso" } })).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(f.post_as(&path, json!({ "message": "lee", "documentId": "library-guide" }), OTHER).await.0, StatusCode::NOT_FOUND);
     assert!(f.turns().is_empty());
-    let welcome = f.get("/api/library/documents/welcome", ME).await.1;
-    let (status, result) = f.post(&path, json!({ "message": "resume", "documentId": "welcome" })).await;
+    let welcome = f.get("/api/library/documents/library-guide", ME).await.1;
+    let (status, result) = f.post(&path, json!({ "message": "resume", "documentId": "library-guide" })).await;
     assert_eq!(status, StatusCode::OK);
     assert!(f.turns()[0].document.as_ref().unwrap().content.contains("FARO-274"));
     assert_eq!(result["messages"][0]["sources"][0]["revision"], welcome["revision"]);
@@ -411,10 +411,10 @@ async fn documentos_por_id_y_cada_turno_revalida_el_archivo() {
     f.post(&path, json!({ "message": "sin adjunto" })).await;
     assert!(f.turns()[1].document.is_none());
     // Replacing the example with a link revokes it for the next turn.
-    let example = f.base.join("ejemplos/bienvenida.txt");
+    let example = f.base.join("ejemplos/guia-biblioteca-luma.txt");
     fs::remove_file(&example).unwrap();
     symlink(Path::new("/etc/hosts"), &example).unwrap();
-    assert_eq!(f.post(&path, json!({ "message": "leer", "documentId": "welcome" })).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(f.post(&path, json!({ "message": "leer", "documentId": "library-guide" })).await.0, StatusCode::FORBIDDEN);
     assert_eq!(f.turns().len(), 2);
 }
 
