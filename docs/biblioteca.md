@@ -1,7 +1,7 @@
 # Biblioteca de prueba
 
 ## Uso
-Seleccionar Luma o Biblioteca → **Entrar en la biblioteca**. El interior incluye estanterías, mesa de lectura, Luma y salida. Se recorre con los mismos controles de primera persona. **Abrir catálogo** permite operar también con teclado y sin WebGL.
+Seleccionar Luma o Biblioteca → **Entrar en la biblioteca**. El interior incluye dos estanterías (la izquierda, «Documentos de ejemplo»; la derecha, «Tus documentos», con tus copias importadas), cada una con su botón para abrir el catálogo ya filtrado a lo suyo (con «Ver todo el catálogo» para quitar el filtro), mesa de lectura, Luma y salida. Se recorre con los mismos controles de primera persona. **Abrir catálogo** permite operar también con teclado y sin WebGL.
 
 En **Documentos**, buscar por título y abrir uno de los dos ejemplos. El lector muestra texto, ID y revisión. **Consultar este documento con Luma** selecciona el documento como contexto del próximo mensaje; el selector **Consultar con** permite elegir en su lugar un perfil (docs/conversaciones-perfiles.md). Escribir una pregunta y enviar. No se produce inferencia al entrar, recorrer, buscar, abrir o adjuntar.
 

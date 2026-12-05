@@ -8,9 +8,10 @@ import { DocumentReader } from './document-reader';
 import { ConsultWith, type ConsultTarget } from './consult-with';
 import './library.css';
 
-export function LibraryPanel({ status, onConnected, inside, onEnter, tab, onTab, document, onDetach, targets, onConsult, onChanged, onChatState }: {
+export function LibraryPanel({ status, onConnected, inside, onEnter, tab, onTab, document, onDetach, kind, onKind, targets, onConsult, onChanged, onChatState }: {
   status: Status | null; onConnected: () => void; inside: boolean; onEnter: () => void;
   tab: 'chat' | 'documents'; onTab: (tab: 'chat' | 'documents') => void;
+  kind: CatalogEntry['kind'] | null; onKind: (kind: CatalogEntry['kind'] | null) => void;
   document?: DocumentSource; onDetach: () => void; targets: ConsultTarget[];
   onConsult: (document: DocumentSource, target: string) => void; onChanged: (id: string, document?: DocumentSource) => void;
   onChatState?: (state: ChatState) => void;
@@ -34,6 +35,7 @@ export function LibraryPanel({ status, onConnected, inside, onEnter, tab, onTab,
     catch (e) { setError(e instanceof Error ? e.message : 'No se pudo leer el documento.'); }
     finally { setLoading(false); }
   }
+  const visible = catalog.filter(item => (!kind || item.kind === kind) && item.title.toLocaleLowerCase('es').includes(query.toLocaleLowerCase('es')));
   return <div className="library-panel">
     {!inside && <button className="enter-library" onClick={onEnter}>Entrar en la biblioteca →</button>}
     <nav className="library-tabs" aria-label="Panel de biblioteca">
@@ -49,11 +51,12 @@ export function LibraryPanel({ status, onConnected, inside, onEnter, tab, onTab,
         setQuery(''); setReading(document); setError(''); onTab('chat');
       }}/>
       <p className="library-permissions">Consulta con {lumaName} o un perfil · {catalog.filter(item => item.kind === 'example').length} ejemplos · {catalog.filter(item => item.kind === 'private').length} documentos propios</p>
+      {kind && <p className="library-permissions" role="status">Mostrando solo {kind === 'private' ? 'tus documentos' : 'los documentos de ejemplo'} · <button type="button" onClick={() => onKind(null)}>Ver todo el catálogo</button></p>}
       <label htmlFor="document-search">Buscar por título</label>
       <input id="document-search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar en la biblioteca…"/>
-      <div className="document-list">{catalog.filter(item => item.title.toLocaleLowerCase('es').includes(query.toLocaleLowerCase('es'))).map(item =>
+      <div className="document-list">{visible.map(item =>
         <button key={item.id} disabled={loading} aria-pressed={reading?.id === item.id} onClick={() => open(item.id)}>{item.title}<span>{item.kind === 'private' ? 'Propio' : 'Ejemplo'} ↗</span></button>)}</div>
-      {catalog.length > 0 && !catalog.some(item => item.title.toLocaleLowerCase('es').includes(query.toLocaleLowerCase('es'))) && <p>No hay títulos coincidentes.</p>}
+      {catalog.length > 0 && visible.length === 0 && <p>No hay títulos coincidentes.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {loading && <p role="status">Leyendo documento…</p>}
