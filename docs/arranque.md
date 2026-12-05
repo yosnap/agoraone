@@ -1,6 +1,6 @@
 # Arranque reproducible
 
-Requisitos: macOS o Windows 11 (`x86_64-pc-windows-msvc`), Rust estable con `cargo` (el servidor de AgoraOne), Node >=22.12 y pnpm para la interfaz, [uv](https://docs.astral.sh/uv/) (instala por sí mismo Python 3.13 para el núcleo), Hermes en el commit documentado y su entorno Python. No instalar paquetes ni actualizar Hermes. La app empaquetada no necesita nada de esto: ver docs/app-escritorio.md.
+Requisitos: macOS o Windows 11 (`x86_64-pc-windows-msvc`), Rust estable con `cargo` (el servidor de AgoraOne), Node >=22.12 y pnpm para la interfaz, [uv](https://docs.astral.sh/uv/) (instala por sí mismo Python 3.13 para el núcleo), Hermes en el commit `d1b46d718ffe675427928eff7e5fff69bcb4519b` y su entorno Python. No instalar paquetes ni actualizar Hermes. Para saber qué commit tienes: `git -C <ruta de Hermes> rev-parse HEAD` y `pnpm check:hermes` (indica si la instalación es la verificada; con otro commit AgoraOne no conversa con ella, avisa en el chat y no escribe). Salida provisional si tu Hermes es más nuevo: una copia aparte de Hermes en ese commit, con sus dependencias en su propia raíz de datos, y `AGORA_HERMES_PATH` apuntando a ella; nunca se modifica `~/.hermes/hermes-agent`. La app empaquetada no necesita nada de esto: ver docs/app-escritorio.md.
 
 Desde esta carpeta:
 

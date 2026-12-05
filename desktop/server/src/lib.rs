@@ -144,6 +144,9 @@ async fn session(State(state): State<Arc<AppState>>, headers: axum::http::Header
 async fn status(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     let mut readiness = hermes_readiness_at(&state.config.hermes);
     readiness["csrf"] = json!(state.csrf);
+    if readiness["installed"] == json!(true) {
+        readiness["commit"] = hermes::verified::commit_check(&state.config.hermes).await;
+    }
     Json(readiness)
 }
 
