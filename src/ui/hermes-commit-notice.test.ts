@@ -10,6 +10,7 @@ test('el pie habla de Luma y su proveedor', () => {
   assert.equal(lumaFooter(false, { ...base, state: 'configured' }), 'Luma configurada · respuesta por verificar');
   assert.equal(lumaFooter(false, { ...base, state: 'needs-configuration' }), 'Luma: falta configurar el proveedor');
   assert.equal(lumaFooter(false, null), 'Luma: falta configurar el proveedor');
+  assert.equal(lumaFooter(true, null, 'Ágora'), 'Ágora conectada · respuesta real recibida');
 });
 
 test('avisa solo cuando el commit instalado no es el verificado', () => {

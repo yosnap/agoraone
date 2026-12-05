@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
 import { importDocument, type LibraryDocument } from '../api/client';
+import { useLumaName } from '../data/luma-name';
 
 export function DocumentImport({ onImported }: { onImported: (document: LibraryDocument) => void }) {
+  const lumaName = useLumaName();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -16,7 +18,7 @@ export function DocumentImport({ onImported }: { onImported: (document: LibraryD
       catch (e) { setError(e instanceof Error ? e.message : 'No se pudo importar.'); }
       finally { setBusy(false); }
     }}/>
-    <small>TXT/Markdown: 24 KiB. PDF/DOCX: 5 MiB y hasta 24 KiB de texto extraído; PDF de hasta 100 páginas. Sin OCR. Se guarda solo el texto, sin imágenes ni maquetación, privado para este navegador; el original no se modifica. Revisa la lectura antes de adjuntarla: solo entonces, al consultar a Luma, se envía a tu proveedor.</small>
+    <small>TXT/Markdown: 24 KiB. PDF/DOCX: 5 MiB y hasta 24 KiB de texto extraído; PDF de hasta 100 páginas. Sin OCR. Se guarda solo el texto, sin imágenes ni maquetación, privado para este navegador; el original no se modifica. Revisa la lectura antes de adjuntarla: solo entonces, al consultar a {lumaName}, se envía a tu proveedor.</small>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
   </section>;

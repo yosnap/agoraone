@@ -1,11 +1,11 @@
 import type { Status } from '../api/client';
 
 /** What the footer says about Luma and her provider (it does not measure the other profiles or their Hermes). */
-export function lumaFooter(connected: boolean, status: Status | null): string {
-  if (connected) return 'Luma conectada · respuesta real recibida';
-  if (status?.state === 'configured') return 'Luma configurada · respuesta por verificar';
-  if (status?.state === 'missing') return 'Luma: no se encuentra Hermes';
-  return 'Luma: falta configurar el proveedor';
+export function lumaFooter(connected: boolean, status: Status | null, name = 'Luma'): string {
+  if (connected) return `${name} conectada · respuesta real recibida`;
+  if (status?.state === 'configured') return `${name} configurada · respuesta por verificar`;
+  if (status?.state === 'missing') return `${name}: no se encuentra Hermes`;
+  return `${name}: falta configurar el proveedor`;
 }
 
 /** Warns before writing when the installed Hermes is not the commit AgoraOne was verified against. */

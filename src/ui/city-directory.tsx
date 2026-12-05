@@ -19,7 +19,7 @@ const subtitle = (place: Place) => place.kind === 'profile' ? 'Identidad, memori
   : place.kind === 'space' ? 'Espacio registrado · Hermes'
   : place.kind === 'vault' ? 'Notas de Obsidian · lectura y edición'
   : place.id === 'mcp-center' ? 'Servidores MCP de tus perfiles · conexión no comprobada'
-  : 'Luma · biblioteca propia de AgoraOne';
+  : `${place.character || 'Luma'} · biblioteca propia de AgoraOne`;
 const editable = (target: EventTarget | null) => target instanceof HTMLElement && !!target.closest('input, textarea, [contenteditable="true"]');
 
 /** The city's directory: every place grouped by kind, with a filter («/» focuses it, Esc clears it). */

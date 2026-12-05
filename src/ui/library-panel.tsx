@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { listDocuments, readDocument, type DocumentSource, type LibraryDocument, type Status, type CatalogEntry } from '../api/client';
 import { ChatPanel, type ChatState } from './chat-panel';
 import { DocumentImport } from './document-import';
+import { useLumaName } from '../data/luma-name';
 import { DocumentActions } from './document-actions';
 import { ConsultWith, type ConsultTarget } from './consult-with';
 import './library.css';
@@ -13,6 +14,7 @@ export function LibraryPanel({ status, onConnected, inside, onEnter, tab, onTab,
   onConsult: (document: DocumentSource, target: string) => void; onChanged: (id: string, document?: DocumentSource) => void;
   onChatState?: (state: ChatState) => void;
 }) {
+  const lumaName = useLumaName();
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [query, setQuery] = useState('');
   const [reading, setReading] = useState<LibraryDocument | null>(null);
@@ -45,7 +47,7 @@ export function LibraryPanel({ status, onConnected, inside, onEnter, tab, onTab,
         setCatalog(items => [...items, { id: document.id, title: document.title, kind: 'private' }]);
         setQuery(''); setReading(document); setError('');
       }}/>
-      <p className="library-permissions">Consulta con Luma o un perfil · {catalog.filter(item => item.kind === 'example').length} ejemplos · {catalog.filter(item => item.kind === 'private').length} documentos propios</p>
+      <p className="library-permissions">Consulta con {lumaName} o un perfil · {catalog.filter(item => item.kind === 'example').length} ejemplos · {catalog.filter(item => item.kind === 'private').length} documentos propios</p>
       <label htmlFor="document-search">Buscar por título</label>
       <input id="document-search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar en la biblioteca…"/>
       <div className="document-list">{catalog.filter(item => item.title.toLocaleLowerCase('es').includes(query.toLocaleLowerCase('es'))).map(item =>

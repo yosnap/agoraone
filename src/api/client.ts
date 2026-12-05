@@ -157,3 +157,7 @@ export type HermesSummary = {
   words: { word: string; count: number }[];
 };
 export const getHermesSummary = () => request<HermesSummary>('/hermes/summary');
+
+export type LumaSettings = { name: string; about: string };
+export const getLumaSettings = () => request<LumaSettings>('/luma');
+export const putLumaSettings = (settings: LumaSettings) => request<LumaSettings>('/luma', settings, 'PUT');

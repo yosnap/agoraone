@@ -3,6 +3,7 @@ import { WorldLabel } from './world-label';
 import { StandingPerson } from './standing-person';
 import { BoxGeometry } from 'three';
 import { meterUV, SurfaceMaterial } from './surfaces';
+import { useLumaName } from '../data/luma-name';
 import { Furniture, Glow, Rug, type Item } from './room-furniture';
 
 export const libraryObstacles = [
@@ -54,6 +55,7 @@ function Bookshelf({ x, onBrowse }: { x: number; onBrowse: () => void }) {
 }
 
 export function LibraryInterior({ onBrowse, onChat, onExit, seed }: { onBrowse: () => void; onChat: () => void; onExit: () => void; seed: number }) {
+  const lumaName = useLumaName();
   const floor = useMemo(() => meterUV(new BoxGeometry(14, 0.24, 16)), []);
   return <group>
     <hemisphereLight args={['#fff4dc', '#b49a74', 1]}/>
@@ -82,7 +84,7 @@ export function LibraryInterior({ onBrowse, onChat, onExit, seed }: { onBrowse: 
       <mesh position={[0, 1, 0]} castShadow><boxGeometry args={[3.6, 0.18, 1.5]}/><meshStandardMaterial color="#a88b60"/></mesh>
       {[-1.4, 1.4].map(x => <mesh key={x} position={[x, 0.5, 0]}><boxGeometry args={[0.2, 1, 1.1]}/><meshStandardMaterial color="#55483a"/></mesh>)}
       <mesh position={[0, 1.16, 0]} onClick={onBrowse}><boxGeometry args={[0.9, 0.12, 0.65]}/><meshStandardMaterial color="#dcc78a"/></mesh>
-      <WorldLabel position={[0, 1.9, 0]} distanceFactor={9}><button className="character-label" onClick={onChat}>Conversar con Luma</button></WorldLabel>
+      <WorldLabel position={[0, 1.9, 0]} distanceFactor={9}><button className="character-label" onClick={onChat}>Conversar con {lumaName}</button></WorldLabel>
     </group>
     <StandingPerson seed={seed} color="#e7bd6a" position={[0, 0, -3.1]} onClick={onChat}/>
     <mesh position={[0, 2.8, -7.8]}><boxGeometry args={[5, 1.9, 0.1]}/><meshStandardMaterial color="#152e2b"/></mesh>
