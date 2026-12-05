@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useAssistantName } from '../assistant/assistant-name';
 import { askContactsAccess, getAlerts, openFullDiskAccess, putAlertSettings, type AlertSettings, type Level } from '../api/core';
 import { LoadError } from '../ui/load-state';
 import { ModernSelect } from '../ui/modern-select';
 import { isMac, onlyHereLabel } from '../ui/platform';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const levelsFor = (assistant: string): { value: Level; label: string }[] => [
   { value: 'local_only', label: onlyHereLabel }, { value: 'normal', label: `Normal: ${assistant} las ve` }, { value: 'private', label: 'Privado' }];
@@ -21,11 +22,10 @@ export function AlertsSettingsCard() {
   // The hours are kept here while typed and saved when the field is left (a half-typed hour is never sent).
   const [hours, setHours] = useState({ morning: '', quietFrom: '', quietTo: '' });
   const [error, setError] = useState('');
-  const asked = useRef(false);
   const load = () => getAlerts().then(found => { setChosen(found.settings); setContacts(found.contacts); setCallsProblem(found.callsProblem);
     setHours({ morning: found.settings.morning, quietFrom: found.settings.quietFrom, quietTo: found.settings.quietTo }); })
     .catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer los avisos.'));
-  if (!asked.current) { asked.current = true; void load(); }
+  useMountEffect(() => { void load(); });
   const save = async (changes: Partial<AlertSettings>) => {
     setError('');
     try { setChosen(await putAlertSettings(changes)); } catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo guardar.'); }

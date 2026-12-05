@@ -4,6 +4,7 @@ import { announceNote } from './announce-note';
 import { announcement, chatAnnouncement, proposalLabels } from '../inbox/inbox-labels';
 import { InvoiceFiling } from '../inbox/invoice-filing';
 import { replyState } from './assistant-reply';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 /** What the Bandeja has waiting, mail and WhatsApp, announced by the assistant when the chat opens. Each announcement
  * is shown once; the user answers with the buttons or with a plain «sí» / «no» when only one is open. The answer
@@ -11,13 +12,11 @@ import { replyState } from './assistant-reply';
 export function useAnnouncements(discreet = false) {
   const [items, setItems] = useState<Announcement[]>([]);
   const [note, setNote] = useState('');
-  const asked = useRef(false);
   // Invoices ready to file with a plain «sí» (attached PDF, nothing that does not match).
   const filers = useRef(new Map<number, () => Promise<void>>());
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     claimAnnouncements().then(data => setItems(data.items)).catch(() => undefined);
-  }
+  });
   const decide = async (item: Announcement, state: 'done' | 'dismissed' | null) => {
     try {
       if (state) await (item.channel === 'chat' ? decideChat(item.id, state) : decideInbox(item.id, state));

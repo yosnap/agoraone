@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getAgenda, getAlerts, getCentral, getChatSummaries, getDoctor, getInbox, getReceipts, type Agenda, type AlertsView, type CentralState, type ChatSummary, type DoctorPiece, type InboxItem, type Receipt } from '../api/core';
 import type { Section } from '../shell/shell-state';
 import { moduleOn, useModules } from '../shell/modules';
@@ -6,6 +6,7 @@ import { doneButOpen, invoicesToFile, latestReceived, openDates, serversByTroubl
 import { Block, day, hour, MailSlider, ReceivedSlide } from './home-parts';
 import { hasCentralData } from '../summary/central-card-state';
 import './home.css';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 type Data = {
   pending: InboxItem[] | null; done: InboxItem[] | null; chats: ChatSummary[] | null; mailProblem: string | null; agenda: Agenda | null; receipts: Receipt[] | null;
@@ -28,7 +29,6 @@ const SERVER_LABEL: Record<string, string> = { red: 'caído', amber: 'con avisos
 export function HomeBlocks({ discreet, onOpen }: { discreet: boolean; onOpen: (section: Section) => void }) {
   const [data, setData] = useState<Data>(() => kept?.data ?? empty);
   const [waiting, setWaiting] = useState(0);
-  const asked = useRef(false);
   const modules = useModules();
   const mailOn = moduleOn(modules, 'correo'), agendaOn = moduleOn(modules, 'agenda'), fiscalOn = moduleOn(modules, 'fiscal'), centralOn = moduleOn(modules, 'central'), jobsOn = moduleOn(modules, 'trabajos');
   const chatOn = moduleOn(modules, 'whatsapp');
@@ -49,7 +49,7 @@ export function HomeBlocks({ discreet, onOpen }: { discreet: boolean; onOpen: (s
     void Promise.resolve().then(() => setWaiting(mine));
     void Promise.allSettled(jobs).then(() => setWaiting(current => current === mine ? 0 : current));
   };
-  if (!asked.current) { asked.current = true; if (!kept || Date.now() - kept.at > FRESH) read(); }
+  useMountEffect(() => { if (!kept || Date.now() - kept.at > FRESH) read(); });
   const hide = (text: string) => discreet ? HIDDEN : text;
   const received = latestReceived(mailOn ? data.pending ?? [] : [], chatOn ? data.chats ?? [] : [], discreet);
   const receivedReading = (mailOn && data.pending === null) || (chatOn && data.chats === null);

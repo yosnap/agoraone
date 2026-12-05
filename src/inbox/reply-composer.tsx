@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useAssistantName } from '../assistant/assistant-name';
 import { composeReply, getMailAccounts, getReplyDraft, previewMail, sendMail, type InboxItem, type MailAccount, type MailDraft, type MailPreview } from '../api/core';
 import { LoadError, Loading } from '../ui/load-state';
 import { ModernSelect } from '../ui/modern-select';
 import { ActionButton } from '../ui/action-button';
 import { hereLabel } from '../ui/platform';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 /** A reply to a received mail: written by hand or drafted by Watson (only for mail the model may read),
  * then the exact preview, and it leaves only with «Enviar» on that preview. Nothing is sent otherwise. */
@@ -19,12 +20,10 @@ export function ReplyComposer({ item, onDone, onCancel }: { item: InboxItem; onD
   const [written, setWritten] = useState('');
   // The mailbox that received it, and any sending-only account (Resend…) ready to send.
   const [accounts, setAccounts] = useState<MailAccount[]>([]);
-  const asked = useRef(false);
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     getReplyDraft(item.id).then(setDraft).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo preparar la respuesta.'));
     getMailAccounts().then(found => setAccounts(found.accounts)).catch(() => setAccounts([]));
-  }
+  });
   const [received, setReceived] = useState<number | null>(null);
   const run = async (label: string, work: () => Promise<void>) => {
     setBusy(label); setError('');

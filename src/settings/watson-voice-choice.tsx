@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getTts, putTts, type TtsQuality, type TtsSettings, type TtsView } from '../api/core';
 import { tryVoice } from '../assistant/speech';
 import { lastProblem, refreshVoice } from '../assistant/voice-player';
 import { ModernSelect } from '../ui/modern-select';
 import { ActionButton } from '../ui/action-button';
 import { hereLabel, isMac, systemVoiceOf } from '../ui/platform';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const SAMPLE = 'Hola, soy Watson. Hoy tienes una reunión a las once y tres correos esperando.';
 const spanishMacVoices = () => typeof speechSynthesis === 'undefined' ? [] : speechSynthesis.getVoices().filter(v => v.lang.startsWith('es'));
@@ -17,13 +18,11 @@ export function WatsonVoiceChoice() {
   const [mac, setMac] = useState<SpeechSynthesisVoice[]>(spanishMacVoices);
   const [speed, setSpeed] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const asked = useRef(false);
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     void getTts().then(setView).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo leer la voz.'));
     // macOS hands its voice list over a moment later.
     if (typeof speechSynthesis !== 'undefined') speechSynthesis.addEventListener('voiceschanged', () => setMac(spanishMacVoices()));
-  }
+  });
   const save = async (changes: Partial<TtsSettings>) => {
     setError('');
     try { setView(await putTts(changes)); await refreshVoice(); } catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo guardar.'); }

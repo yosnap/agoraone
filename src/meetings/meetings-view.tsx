@@ -11,6 +11,7 @@ import { lastChoice, rememberChoice, startRecording, stopRecording, useMeetingRe
 import './meetings.css';
 import { ActionButton } from '../ui/action-button';
 import { hereLabel, recordsSystemAudio } from '../ui/platform';
+import { useKeyedEffect, useMountEffect } from '../ui/use-mount-effect';
 
 const levels: { value: Level; label: string }[] = (Object.keys(levelLabels) as Level[]).map(value => ({ value, label: levelLabels[value] }));
 export const clock = (seconds: number) => {
@@ -89,10 +90,8 @@ export function MeetingsView({ discreet }: { discreet: boolean }) {
   const [level, setLevel] = useState<Level>(() => lastChoice().confidentiality);
   const [system, setSystem] = useState(() => lastChoice().system);
   const [about, setAbout] = useState<Fields>(emptyFields);
-  const loaded = useRef<string | null>(null);
   const [who, setWho] = useState<Record<Level, Summarizer> | null>(null);
-  const askedWho = useRef(false);
-  if (!askedWho.current) { askedWho.current = true; void getSummarizers().then(setWho).catch(() => setWho(null)); }
+  useMountEffect(() => { void getSummarizers().then(setWho).catch(() => setWho(null)); });
   const poll = useRef(0);
   // While a meeting is being transcribed or summarized, the list is read again every few seconds.
   const load = () => getMeetings().then(next => {
@@ -102,7 +101,8 @@ export function MeetingsView({ discreet }: { discreet: boolean }) {
   }).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer las reuniones.'));
   // Load on arrival and again whenever a recording ends (the list shows its tracks).
   const mark = `${recorder.finished}:${recorder.meetingId ?? ''}`;
-  if (loaded.current !== mark) { loaded.current = mark; void load(); }
+  useKeyedEffect(mark, () => { void load(); });
+  useMountEffect(() => () => window.clearTimeout(poll.current));  // leaving the page stops the follow-up read
   const busy = recorder.phase !== 'idle';
   return <section className="page meetings-page" aria-labelledby="meetings-title" ref={forgetMeetingIntent}>
     <div className="eyebrow">REUNIONES{discreet ? ' · MODO DISCRETO' : ''}</div>

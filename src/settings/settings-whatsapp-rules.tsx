@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   changeChatRule, createChatRule, deleteChatRule, getChatRules, getChatSettings, getScopes, levelLabels,
   type ChatAccount, type ChatRule, type Level, type MailRuleAction, type Scope,
@@ -8,6 +8,7 @@ import { LoadError, Loading } from '../ui/load-state';
 import { ModernSelect } from '../ui/modern-select';
 import { chatRuleForm, chatRuleFromForm, describeChatRule, emptyChatRuleForm, type ChatRuleForm } from './whatsapp-rules';
 import { ActionButton } from '../ui/action-button';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const actions = (Object.keys(actionLabels) as MailRuleAction[]).map(value => ({ value, label: actionLabels[value] }));
 const levels = [{ value: '', label: 'El de la cuenta' }, ...(['local_only', 'private'] as Level[]).map(value => ({ value, label: levelLabels[value] }))];
@@ -25,14 +26,13 @@ export function WhatsAppRulesCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
-  const asked = useRef(false);
   const load = () => {
     setError('');
     Promise.all([getChatRules(), getChatSettings(), getScopes()]).then(([found, settings, known]) => {
       setRules(found.rules); setAccounts(settings.accounts); setScopes(known.scopes);
     }).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer las reglas de WhatsApp.'));
   };
-  if (!asked.current) { asked.current = true; load(); }
+  useMountEffect(() => { load(); });
   const act = async (work: () => Promise<{ rules: ChatRule[] }>, done: string) => {
     setBusy(true); setError(''); setNote('');
     try { setRules((await work()).rules); setNote(done); return true; }

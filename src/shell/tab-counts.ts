@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { request } from '../api/client';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 /** How many there are in each tab, from what AgoraOne keeps (the core never asks Central nor CRMDev for this). */
 export type CrmdevCounts = { clientes: number; clientesMore: boolean; proyectos: number; proyectosMore: boolean;
@@ -22,8 +23,7 @@ export function withCount(label: string, n: number | null | undefined, more = fa
 /** The counters, read once when the tabs are shown (and again with `reload`, after a reading or a change). */
 export function useTabCounts(): { counts: TabCounts | null; reload: () => void } {
   const [counts, setCounts] = useState<TabCounts | null>(null);
-  const asked = useRef(false);
   const reload = () => { void getTabCounts().then(setCounts).catch(() => undefined); };
-  if (!asked.current) { asked.current = true; reload(); }
+  useMountEffect(() => { reload(); });
   return { counts, reload };
 }

@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getOrcaBots, type BotErrandKind, type BotErrandPreview, type OrcaBots } from '../api/orca-bots';
 import { ModernSelect } from '../ui/modern-select';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const kinds: { value: BotErrandKind; label: string }[] = [{ value: 'handoff', label: 'Encargar' }, { value: 'question', label: 'Preguntar' }];
 
@@ -9,16 +10,14 @@ const kinds: { value: BotErrandKind; label: string }[] = [{ value: 'handoff', la
 export function BotErrandFields({ bot, onBot, kind, onKind, onReady }: { bot: string; onBot: (id: string) => void; kind: BotErrandKind;
   onKind: (kind: BotErrandKind) => void; onReady: (ready: boolean) => void }) {
   const [data, setData] = useState<OrcaBots | null>(null);
-  const asked = useRef(false);
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     void getOrcaBots().then(found => {
       setData(found);
       const usable = found.bots.filter(b => !b.paused);
       onReady(found.mailbox?.state === 'ready' && usable.length > 0);
       if (!bot && usable[0]) onBot(usable[0].id);
     }).catch(() => setData({ on: true, bots: [], mailbox: null, problem: 'No se pudo leer Orca.' }));
-  }
+  });
   if (!data) return <p className="muted">Leyendo tus bots de Orca…</p>;
   const usable = data.bots.filter(b => !b.paused);
   if (data.problem) return <p className="notice">{data.problem}</p>;

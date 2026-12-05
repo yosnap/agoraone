@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { ApiError } from '../api/client';
 import type { BatchOutcome, BatchPreview, BatchResult, BatchSkipped } from '../api/clients';
 import { invalidateClients } from '../data/clients-store';
 import { ActionButton } from '../ui/action-button';
 import { LoadError } from '../ui/load-state';
 import './sync.css';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 export const OUTCOMES: Record<BatchOutcome, string> = {
   sent: 'Hecho', already: 'Ya estaba así', conflict: 'No enviado: cambió desde la revisión', skipped: 'No enviado: ya apareció',
@@ -26,7 +27,6 @@ export function BatchReview({ dest, onClose, onDone }: { dest: BatchDest; onClos
   const [result, setResult] = useState<BatchResult | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const asked = useRef(false);
   const review = async (anyway: string[] = []) => {
     setBusy(true); setError('');
     try { const found = await dest.preview(anyway); setShown(found); setSkipped(found.skipped); }
@@ -36,7 +36,7 @@ export function BatchReview({ dest, onClose, onDone }: { dest: BatchDest; onClos
       setError(failure instanceof Error ? failure.message : 'No se pudo revisar el envío.');
     } finally { setBusy(false); }
   };
-  if (!asked.current) { asked.current = true; void review(); }
+  useMountEffect(() => { void review(); });
   const send = async () => {
     if (!shown) return;
     setBusy(true); setError('');

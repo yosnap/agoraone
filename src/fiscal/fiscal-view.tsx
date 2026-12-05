@@ -7,6 +7,7 @@ import { ManualForm } from './manual-form';
 import './fiscal.css';
 import { ActionButton } from '../ui/action-button';
 import { revealLabel } from '../ui/platform';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 function money(value: number | string | null | undefined, currency = 'EUR') {
   if (value === null || value === undefined || value === '') return '—';
@@ -41,7 +42,6 @@ export function FiscalView({ discreet }: { discreet: boolean }) {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   // An invoice nothing could be read from, being typed by hand (only those: the rest go in exactly as read).
   const [editing, setEditing] = useState<{ path: string; saved?: ManualSaved | null } | null>(null);
-  const asked = useRef(false);
   const request = useRef(0);
   // While invoices are still being read, the quarter refreshes itself every few seconds (no need to press anything).
   const timer = useRef<number | undefined>(undefined);
@@ -59,14 +59,13 @@ export function FiscalView({ discreet }: { discreet: boolean }) {
       if (found.reading > 0) timer.current = window.setTimeout(() => void load(folder, year, quarter, true), 5000);
     } catch (failure) { if (mine === request.current) setError(failure instanceof Error ? failure.message : 'No se pudo leer el trimestre.'); }
   };
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     getFiscalFolders().then(found => {
       const professional = found.folders.filter(f => f.kind !== 'personal');
       setFolders(professional);
       if (professional[0]) { setFolderId(professional[0].id); void load(professional[0].id, period.year, period.quarter); }
     }).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer las carpetas.'));
-  }
+  });
   const reveal = async (path: string | null, show: boolean) => {
     if (!folderId) return;
     try { await openFiscalFile(folderId, path, show); } catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo abrir.'); }

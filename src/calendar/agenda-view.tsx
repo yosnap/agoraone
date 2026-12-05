@@ -10,6 +10,7 @@ import { EventDetailCard } from './event-detail';
 import { EventForm, hourMinute } from './event-form';
 import { isMac } from '../ui/platform';
 import './calendar.css';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 type When = 'hoy' | 'mañana' | 'semana';
 type Mode = 'lista' | 'calendario';
@@ -33,7 +34,6 @@ export function AgendaView({ discreet, onOpen }: { discreet: boolean; onOpen: (s
   const [adding, setAdding] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);  // the event whose detail is shown
   const [reminders, setReminders] = useState<AlertsView | null>(null);
-  const asked = useRef(false);
   const request = useRef(0);
   const load = async (next: { mode?: Mode; when?: When; scale?: Scale; focus?: Date } = {}) => {
     const view = { mode, when, scale, focus, ...next };
@@ -60,7 +60,7 @@ export function AgendaView({ discreet, onOpen }: { discreet: boolean; onOpen: (s
     try { const found = await getCalendarStatus(); setStatus(found); if (found.events === 'granted') void load(); }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo leer el calendario.'); }
   };
-  if (!asked.current) { asked.current = true; void start(); void getAlerts().then(setReminders).catch(() => undefined); }
+  useMountEffect(() => { void start(); void getAlerts().then(setReminders).catch(() => undefined); });
   const allow = async () => {
     setError('');
     try { const found = await askCalendarAccess(true); setStatus(found); if (found.events === 'granted') void load(); else setError((found.nativeEvents ?? found.events) === 'undetermined' ? 'Responde al aviso de macOS y vuelve a pulsar «Dar permiso».'

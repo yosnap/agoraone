@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getWritePermissions } from '../api/central-write';
 import { confirmCentralBatch, dismissBirth, getClientBirths, getClients, previewCentralBatch, type ClientBirth, type ClientsDirectory } from '../api/clients';
 import { invalidateClients } from '../data/clients-store';
@@ -6,6 +6,7 @@ import { birthText, centralCandidates } from '../jobs/clients-view';
 import { LoadError, Loading } from '../ui/load-state';
 import { BatchReview } from './batch-review';
 import { SyncTable, type SyncGroup, type SyncItem, type SyncRow } from './sync-table';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 type Loaded = { clients: ClientsDirectory; births: { items: ClientBirth[]; dismissed: number }; canWrite: boolean };
 
@@ -18,13 +19,12 @@ export function CentralToCreate({ discreet, onChanged }: { discreet: boolean; on
   const [withDismissed, setWithDismissed] = useState(false);
   const [reviewing, setReviewing] = useState<SyncItem[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const asked = useRef(false);
   const load = (all = withDismissed) => {
     Promise.all([getClients(discreet), getClientBirths(all), getWritePermissions().then(p => p.central).catch(() => false)])
       .then(([clients, births, canWrite]) => { setData({ clients, births, canWrite }); setError(''); })
       .catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer los clientes por crear.'));
   };
-  if (!asked.current) { asked.current = true; load(false); }
+  useMountEffect(() => { load(false); });
   if (!data) return error ? <LoadError message={error} onRetry={() => load()}/> : <Loading label="Buscando clientes por crear" lines={3}/>;
   const { local, crmdev } = centralCandidates(data.clients.clients);
   const company = (name: string, other: string | null) => (other && other !== name ? other : null);

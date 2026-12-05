@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getBrainHome, type BrainArea, type LatelyEntry } from '../api/core';
 import { VaultReviewPanel } from './vault-review';
+import { useKeyedEffect } from '../ui/use-mount-effect';
 
 const ago = (stamp: string | null) => {
   if (!stamp) return '';
@@ -18,8 +19,7 @@ export function BrainSide({ discreet, colors, picked, onPick, onRead, onAsk }: {
   const [home, setHome] = useState<{ areas: BrainArea[]; lately: { today: LatelyEntry[]; yesterday: LatelyEntry[] } } | null>(null);
   const [failed, setFailed] = useState(false);
   const [reviewing, setReviewing] = useState(false);
-  const asked = useRef<boolean | null>(null);
-  if (asked.current !== discreet) { asked.current = discreet; void getBrainHome(discreet).then(setHome).catch(() => setFailed(true)); }
+  useKeyedEffect(discreet, current => { void getBrainHome(discreet).then(found => { if (current()) setHome(found); }).catch(() => { if (current()) setFailed(true); }); });
   const pick = onPick;
   if (failed) return null;
   if (!home) return <p className="brain-stats">Leyendo las áreas…</p>;

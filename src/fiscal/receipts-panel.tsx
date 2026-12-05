@@ -10,6 +10,7 @@ import { followUpload, RECEIVED, stopFollowing, useUpload } from './upload-watch
 import '../inbox/inbox.css';
 import { ActionButton } from '../ui/action-button';
 import { incomingAsker, machineName } from '../ui/platform';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const suffixes: Record<string, string> = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/heic': '.heic' };
 const today = () => new Date().toLocaleDateString('sv-SE');
@@ -23,7 +24,6 @@ export function ReceiptsPanel({ onNote }: { onNote: (note: string) => void }) {
   const [folders, setFolders] = useState<FiscalFolder[]>([]);
   const [error, setError] = useState('');
   const [inboxName, setInboxName] = useState('Recibos por revisar');
-  const asked = useRef(false);
     const live = useRef(true);
   // Mounted: listens for a receipt that arrives from the phone (followed app-wide), to show it at once.
   const holder = useRef((node: HTMLDivElement | null) => {
@@ -36,12 +36,11 @@ export function ReceiptsPanel({ onNote }: { onNote: (note: string) => void }) {
   const watched = useUpload();
   const load = () => Promise.all([getReceipts(), getFiscalFolders()]).then(([found, known]) => { if (live.current) { setReceipts(found.receipts); setFolders(known.folders); if (found.inbox) setInboxName(found.inbox); } })
     .catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer los recibos.'));
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     void load();
     // An upload still open (the panel was left and opened again) shows its QR again.
     getUpload().then(state => { if (live.current && state.open) { setUpload(state); followUpload(state); } }).catch(() => undefined);
-  }
+  });
   const start = async () => {
     setError('');
     try { const state = await openUpload(); setUpload(state); followUpload(state); }

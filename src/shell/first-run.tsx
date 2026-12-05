@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getFirstRun, putFirstRun } from '../api/core';
 import { InstallSettingsCard } from '../settings/settings-install';
 import { ModulesSettingsCard } from '../settings/settings-modules';
 import type { Section } from './shell-state';
 import { isMac, listenShortcut } from '../ui/platform';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 // Whether the guide was seen is kept by the core, so it counts in every browser.
 // «Ir a Conectores» from the guide only hides it: it is not marked as seen, so it comes back on the next start.
@@ -14,8 +15,7 @@ export const showFirstRunAgain = () => void putFirstRun(false).then(() => window
  * rest is. Shown once per browser; it can be skipped and opened again from Settings › Instalación. */
 export function FirstRun({ onOpen }: { onOpen: (section: Section) => void }) {
   const [open, setOpen] = useState(false);
-  const asked = useRef(false);
-  if (!asked.current) { asked.current = true; void getFirstRun().then(state => setOpen(!state.done)).catch(() => undefined); }
+  useMountEffect(() => { void getFirstRun().then(state => setOpen(!state.done)).catch(() => undefined); });
   const [step, setStep] = useState(0);
   if (!open) return null;
   const close = () => { finish(); setOpen(false); };

@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { checkQonto, getQonto, putQonto } from '../api/core';
 import { LoadError } from '../ui/load-state';
 import { ActionButton } from '../ui/action-button';
 import { keystoreName } from '../ui/platform';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 /** Qonto, read-only: the organisation's login and secret key (the key goes to the Keychain and is never shown). */
 export function QontoSettingsCard() {
@@ -12,12 +13,10 @@ export function QontoSettingsCard() {
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [forgetting, setForgetting] = useState(false);
-  const asked = useRef(false);
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     getQonto().then(found => { setState(found); setLogin(found.login ?? ''); })
       .catch(failure => { setState({ login: null, hasKey: false }); setError(failure instanceof Error ? failure.message : 'No se pudo leer el ajuste de Qonto.'); });
-  }
+  });
   const run = async (work: () => Promise<string>) => { setError(''); setNote(''); try { setNote(await work()); } catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo completar.'); } };
   return <article className="card" aria-labelledby="qonto-title">
     <div className="card-head"><h2 id="qonto-title">Qonto</h2>

@@ -7,6 +7,7 @@ import { ModernSelect } from '../ui/modern-select';
 import { listenShortcut } from '../ui/platform';
 import { setVoiceMode, voiceMode, type VoiceMode } from '../assistant/speech';
 import { ActionButton } from '../ui/action-button';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const OTHER = '__otra__';
 const languages = [{ value: 'auto', label: 'Detectar el idioma' }, { value: 'es', label: 'Español' }, { value: 'en', label: 'Inglés' },
@@ -38,9 +39,8 @@ export function VoiceSettingsCard() {
   const [state, setState] = useState<VoiceStatus | null>(null);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
-  const asked = useRef(false);
   const load = () => getVoiceStatus().then(setState).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo leer la voz.'));
-  if (!asked.current) { asked.current = true; void load(); }
+  useMountEffect(() => { void load(); });
   const save = async (changes: Partial<VoiceSettings>) => {
     setError(''); setSaved('');
     try { await putVoiceSettings(changes); setSaved('Guardado.'); await load(); }
@@ -89,7 +89,6 @@ function WakeWord({ platform }: { platform: string }) {
   const supported = platform === 'darwin';
   const [wake, setWake] = useState<Wake | null>(null);
   const [error, setError] = useState('');
-  const asked = useRef(false);
   const round = useRef(0);
   // The listener takes a few seconds to start (and macOS may be asking for permission): look again for up to a
   // minute. Only the latest round of looks counts, so answers from an older click never overwrite newer ones.
@@ -98,7 +97,7 @@ function WakeWord({ platform }: { platform: string }) {
     setWake(state);
     if (left > 0 && state.enabled && (state.state === null || state.state === 'starting' || state.state === 'off')) setTimeout(() => follow(left - 1, mine), 2000);
   }).catch(() => setWake(current => current ?? { enabled: false, state: null, attempt: 0 }));
-  if (!asked.current) { asked.current = true; follow(3); }
+  useMountEffect(() => { follow(3); });
   const change = async (next: boolean) => {
     setError('');
     const mine = ++round.current;

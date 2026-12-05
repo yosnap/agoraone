@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { ackAlerts, getDueAlerts, type DueAlert } from '../api/core';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const EVERY = 60_000;
 
@@ -8,9 +9,7 @@ const EVERY = 60_000;
  * they say only what kind of reminder it is. */
 export function AlertToasts({ discreet }: { discreet: boolean }) {
   const [shown, setShown] = useState<DueAlert[]>([]);
-  const started = useRef(false);
-  if (!started.current) {
-    started.current = true;
+  useMountEffect(() => {
     const check = async () => {
       if (document.visibilityState === 'visible' && document.hasFocus()) {
         try {
@@ -24,7 +23,7 @@ export function AlertToasts({ discreet }: { discreet: boolean }) {
       window.setTimeout(() => void check(), EVERY);
     };
     window.setTimeout(() => void check(), 5000);
-  }
+  });
   if (!shown.length) return null;
   const kinds: Record<DueAlert['kind'], string> = { call: 'Llamada perdida', meeting: 'Reunión próxima', commitment: 'Plazo de un correo', summary: 'Tu día' };
   return <>

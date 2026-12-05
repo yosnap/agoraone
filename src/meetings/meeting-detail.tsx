@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { createCard, createVaultNote, getHermesCatalog } from '../api/client';
 import { createReminder, getJobsSettings, getMeeting, markMeetingSaved, type MeetingDetail, type MeetingTask } from '../api/core';
 import { LoadError, Loading } from '../ui/load-state';
@@ -6,6 +6,7 @@ import { ModernSelect } from '../ui/modern-select';
 import { MeetingClassCard, MeetingExport } from './meeting-kind';
 import { VaultFolderBrowser } from '../ui/vault-folder-browser';
 import { ActionButton } from '../ui/action-button';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 type Target = { vaults: { id: string; name: string }[]; central: { id: string; label: string } | null };
 const failed = (failure: unknown, fallback: string) => failure instanceof Error ? failure.message : fallback;
@@ -91,16 +92,14 @@ export function MeetingDetailPanel({ id, onChanged }: { id: number; onChanged: (
   const [detail, setDetail] = useState<MeetingDetail | null>(null);
   const [target, setTarget] = useState<Target | null>(null);
   const [error, setError] = useState('');
-  const asked = useRef(false);
   const load = () => getMeeting(id).then(setDetail).catch(failure => setError(failed(failure, 'No se pudo leer la reunión.')));
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     void load();
     void Promise.all([getHermesCatalog(), getJobsSettings().catch(() => ({ central: '' }))]).then(([catalog, jobs]) => {
       const bot = catalog.profiles.find(p => p.name === jobs.central);
       setTarget({ vaults: (catalog.vaults ?? []).filter(v => v.available), central: bot ? { id: bot.id, label: bot.label } : null });
     }).catch(() => setTarget({ vaults: [], central: null }));
-  }
+  });
   if (error) return <LoadError message={error}/>;
   if (!detail || !target) return <Loading label="Leyendo la reunión" lines={3}/>;
   const by = detail.summary_by === 'claude' ? 'Resumen de Claude' : detail.summary_by === 'local' ? 'Resumen del modelo local' : '';

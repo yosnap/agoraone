@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getAlertsWatchSettings, saveAlertsWatchSettings, LAUNCH_AGENTS, type AlertBotKind, type LaunchAgent, type AlertsWatchSettings, type AlertsWatchSettingsIn } from '../api/central-alerts';
 import { ModernSelect } from '../ui/modern-select';
 import { RepoFolders } from './repo-folders';
 import { Loading, LoadError } from '../ui/load-state';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const KINDS: { kind: AlertBotKind; label: string }[] = [{ kind: 'web', label: 'Webs' }, { kind: 'ssl', label: 'Certificados SSL' }, { kind: 'deps', label: 'Dependencias' }];
 const MINUTE_CHOICES = [2, 5, 10, 15, 30];
@@ -17,9 +18,8 @@ export function CentralAlertsSettingsCard() {
   const [state, setState] = useState<AlertsWatchSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const asked = useRef(false);
   const load = () => { setError(''); getAlertsWatchSettings().then(setState).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo leer el ajuste.')); };
-  if (!asked.current) { asked.current = true; load(); }
+  useMountEffect(() => { load(); });
   const save = async (changes: AlertsWatchSettingsIn) => {
     setBusy(true); setError('');
     try { setState(await saveAlertsWatchSettings(changes)); }

@@ -10,6 +10,7 @@ import { ClientForm } from './client-form';
 import { filterClients, followUp, forDiscreet, type ClientsFilter } from './clients-view';
 import { takeClientsFilter } from './jobs-tab';
 import { ActionButton } from '../ui/action-button';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const rowKey = (client: DirectoryClient) => `${client.sources.join('+')}-${client.localId ?? client.centralId ?? client.crmdevId ?? client.name}`;
 
@@ -31,7 +32,6 @@ export function ClientsDirectoryView({ discreet }: { discreet: boolean }) {
   const [note, setNote] = useState('');
   // Whether the saved key may create clients in Central (asked only when Central is on and read).
   const [canCentral, setCanCentral] = useState(false);
-  const asked = useRef(false);
   const request = useRef(0);
   const load = () => {
     const mine = ++request.current;
@@ -44,7 +44,7 @@ export function ClientsDirectoryView({ discreet }: { discreet: boolean }) {
     })
       .catch(failure => { if (mine === request.current) setError(failure instanceof Error ? failure.message : 'No se pudieron leer los clientes.'); });
   };
-  if (!asked.current) { asked.current = true; load(); }
+  useMountEffect(() => { load(); });
   // Discreet mode turned on or off with the directory open: reserved vault cards go at once, and the core is asked again.
   const readWith = useRef(discreet);
   useEffect(() => { if (readWith.current !== discreet) { readWith.current = discreet; load(); } });

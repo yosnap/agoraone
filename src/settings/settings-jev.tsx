@@ -1,10 +1,11 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { getJevSettings, putJevKey, putJevSettings, testJev, type JevPoint, type JevSettings } from '../api/core';
 import { ModernSelect } from '../ui/modern-select';
 import { shadowLine } from './jev-shadow';
 import { Loading, LoadError } from '../ui/load-state';
 import { ActionButton } from '../ui/action-button';
 import { hereLabel, keystoreName } from '../ui/platform';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const PINNED = 'pinned';
 const modelOptions = [
@@ -33,13 +34,12 @@ export function JevSettingsCard() {
   const [forgetting, setForgetting] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
-  const asked = useRef(false);
   const show = (found: JevSettings) => { setState(found); setForm(formOf(found)); };
   const load = () => {
     setError('');
     getJevSettings().then(show).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo leer el ajuste de Jev.'));
   };
-  if (!asked.current) { asked.current = true; load(); }
+  useMountEffect(() => { load(); });
   /** Runs one action; `work` returns the new settings (or null) and the note to show. */
   const run = async (name: string, work: () => Promise<[JevSettings | null, string]>) => {
     setBusy(name); setError(''); setNote('');
