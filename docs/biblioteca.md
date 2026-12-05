@@ -10,7 +10,7 @@ Cada mensaje enviado relee el documento en backend; la revisión registrada junt
 ## Lector ancho y chat ampliable
 Al abrir un documento desde **Documentos** se pasa a **Conversación** y el texto se lee en un lector ancho a la izquierda del panel (título, ID, versión, desplazamiento propio, **Cerrar** y **Consultar con**). Así se lee y se pregunta a la vez. En pantallas de menos de 850 px el lector se superpone a pantalla completa. Abrir el lector no envía nada: lo que llega al chat sigue decidiéndolo «Consultar con». No se guarda el original ni hay visor de PDF.
 
-El botón **Ampliar** / **Reducir** de la cabecera del chat (en todos los paneles, también Luma y los perfiles) ensancha el panel hasta 900 px. Solo uno a la vez; se reinicia al cambiar de lugar o cerrar el panel, y **Esc** lo reduce. La conversación no se desmonta.
+El botón de la cabecera del chat, que dice **Ampliar chat** y pasa a **Reducir chat** cuando está ampliado (en todos los paneles, también Luma y los perfiles), ensancha el panel hasta 900 px. Solo uno a la vez; se reinicia al cambiar de lugar o cerrar el panel, y **Esc** lo reduce. La conversación no se desmonta.
 
 ## Nombre y descripción de Luma
 Ajustes › **Biblioteca** permite cambiar el nombre (hasta 40 caracteres) y «Sobre ella» (hasta 2000). El nombre se usa en toda la interfaz, la paleta de órdenes y «Hablar con …»; si coincide con un perfil, «Consultar con» añade « · biblioteca». Cada cambio guarda antes copia del valor anterior. Luma sigue sin herramientas y los identificadores internos no cambian.

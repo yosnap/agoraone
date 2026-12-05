@@ -90,7 +90,6 @@
 
 /* Wider chat: the panel grows to the left (never full screen) and its messages get the extra room. */
 .chat-heading-actions { display:flex; gap:14px }
-.chat-heading-actions button[aria-pressed="true"] { color:var(--c-214b44); font-weight:700 }
 .detail-panel.expanded { width:min(900px, calc(100vw - 40px)) }
 @media (min-width:851px) { main .detail-panel.expanded { top:106px } }
 @media (max-width:850px) { .detail-panel.expanded { width:calc(100vw - 24px); top:106px } }
