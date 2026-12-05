@@ -1,4 +1,5 @@
-//! Luma's settings: the name the user gives her and a short text about her role and tone. They live in
+//! Luma's settings: the name the user gives her, a short text about her role and three style choices (register,
+//! humour, length) from the same closed lists the assistant uses. They live in
 //! `luma.json` in AgoraOne's data folder; the server composes them into Luma's identity each turn, as data
 //! that never enables tools. Before a change the previous value is copied to `luma-backups`.
 
@@ -22,6 +23,13 @@ use crate::security::error;
 pub const DEFAULT_NAME: &str = "Luma";
 pub const MAX_NAME: usize = 40;
 pub const MAX_ABOUT: usize = 2000;
+/// Closed lists, in the same order and with the same values as the assistant's tone options (core/agora_core/assistant.py).
+pub const REGISTERS: [&str; 3] = ["cercano", "elegante", "culto"];
+pub const HUMORS: [&str; 3] = ["ninguno", "ligero", "comico"];
+pub const LENGTHS: [&str; 2] = ["escueto", "detallado"];
+const DEFAULT_REGISTER: &str = "elegante";
+const DEFAULT_HUMOR: &str = "ligero";
+const DEFAULT_LENGTH: &str = "escueto";
 const MAX_BODY: usize = 8 * 1024;
 const KEEP_BACKUPS: usize = 20;
 
@@ -29,19 +37,36 @@ const KEEP_BACKUPS: usize = 20;
 pub struct LumaSettings {
     pub name: String,
     pub about: String,
+    pub register: String,
+    pub humor: String,
+    pub length: String,
 }
 
 impl Default for LumaSettings {
     fn default() -> Self {
-        Self { name: DEFAULT_NAME.into(), about: String::new() }
+        Self { name: DEFAULT_NAME.into(), about: String::new(), register: DEFAULT_REGISTER.into(), humor: DEFAULT_HUMOR.into(), length: DEFAULT_LENGTH.into() }
     }
 }
 
+/// What a save must carry: every field, so a partial request never resets the others.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Body {
     name: String,
     about: String,
+    register: String,
+    humor: String,
+    length: String,
+}
+
+/// What an older `luma.json` may hold: the style fields can be missing and then take their defaults.
+#[derive(Deserialize)]
+struct Stored {
+    name: String,
+    about: String,
+    register: Option<String>,
+    humor: Option<String>,
+    length: Option<String>,
 }
 
 fn file(data: &Path) -> PathBuf {
@@ -50,12 +75,21 @@ fn file(data: &Path) -> PathBuf {
 
 /// The saved settings; a missing, corrupt or invalid file is the default.
 pub fn load(data: &Path) -> LumaSettings {
-    let saved = fs::read(file(data)).ok().and_then(|bytes| serde_json::from_slice::<Body>(&bytes).ok());
-    saved.and_then(|b| validate(&b.name, &b.about).ok()).unwrap_or_default()
+    let saved = fs::read(file(data)).ok().and_then(|bytes| serde_json::from_slice::<Stored>(&bytes).ok());
+    let valid = |value: Option<String>, default: &str| value.unwrap_or_else(|| default.into());
+    saved
+        .and_then(|b| {
+            let (register, humor, length) = (valid(b.register, DEFAULT_REGISTER), valid(b.humor, DEFAULT_HUMOR), valid(b.length, DEFAULT_LENGTH));
+            validate(&b.name, &b.about, &register, &humor, &length).ok()
+        })
+        .unwrap_or_default()
 }
 
-/// Trims and checks both texts. An empty name is "Luma"; an empty text adds nothing.
-pub fn validate(name: &str, about: &str) -> Result<LumaSettings, &'static str> {
+/// Trims and checks the texts and the style choices. An empty name is "Luma"; an empty text adds nothing.
+pub fn validate(name: &str, about: &str, register: &str, humor: &str, length: &str) -> Result<LumaSettings, &'static str> {
+    if !REGISTERS.contains(&register) || !HUMORS.contains(&humor) || !LENGTHS.contains(&length) {
+        return Err("El registro, el humor o la extensión no es una opción válida.");
+    }
     let name = name.replace("\r\n", "\n");
     let name = name.trim();
     let about = about.replace("\r\n", "\n");
@@ -68,7 +102,7 @@ pub fn validate(name: &str, about: &str) -> Result<LumaSettings, &'static str> {
         return Err("«Sobre ella» admite hasta 2000 caracteres, sin caracteres de control.");
     }
     let name = if name.is_empty() { DEFAULT_NAME } else { name };
-    Ok(LumaSettings { name: name.into(), about: about.into() })
+    Ok(LumaSettings { name: name.into(), about: about.into(), register: register.into(), humor: humor.into(), length: length.into() })
 }
 
 /// Copies the current file to the backups folder before it is overwritten; keeps the last 20.
@@ -115,7 +149,7 @@ pub async fn write(State(state): State<Arc<AppState>>, body: Bytes) -> Response 
     let Ok(parsed) = serde_json::from_slice::<Body>(&body) else {
         return error(StatusCode::BAD_REQUEST, "No se pudo procesar la solicitud.");
     };
-    let settings = match validate(&parsed.name, &parsed.about) {
+    let settings = match validate(&parsed.name, &parsed.about, &parsed.register, &parsed.humor, &parsed.length) {
         Ok(settings) => settings,
         Err(message) => return error(StatusCode::BAD_REQUEST, message),
     };

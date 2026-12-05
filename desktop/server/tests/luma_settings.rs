@@ -56,9 +56,19 @@ impl Fixture {
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
-    async fn put(&self, body: Value) -> (StatusCode, Value) {
+    /// Sends the body with the three style choices filled in when the test does not set them.
+    async fn put(&self, mut body: Value) -> (StatusCode, Value) {
+        if let Some(map) = body.as_object_mut() {
+            for (key, value) in [("register", "elegante"), ("humor", "ligero"), ("length", "escueto")] {
+                map.entry(key).or_insert(json!(value));
+            }
+        }
         self.call("PUT", Some(&body.to_string()), true).await
     }
+}
+
+fn default_body() -> Value {
+    json!({ "name": "Luma", "about": "", "register": "elegante", "humor": "ligero", "length": "escueto" })
 }
 
 #[tokio::test]
@@ -66,7 +76,7 @@ async fn without_a_file_it_is_the_default() {
     let f = fixture();
     let (status, body) = f.call("GET", None, true).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!({ "name": "Luma", "about": "" }));
+    assert_eq!(body, default_body());
 }
 
 #[tokio::test]
@@ -82,7 +92,7 @@ async fn saves_trims_and_reads_back() {
     let f = fixture();
     let (status, body) = f.put(json!({ "name": "  Ana  ", "about": "Cercana y breve.\nSin rodeos." })).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!({ "name": "Ana", "about": "Cercana y breve.\nSin rodeos." }));
+    assert_eq!(body, json!({ "name": "Ana", "about": "Cercana y breve.\nSin rodeos.", "register": "elegante", "humor": "ligero", "length": "escueto" }));
     assert_eq!(f.call("GET", None, true).await.1, body);
 }
 
@@ -92,7 +102,7 @@ async fn empty_means_default() {
     f.put(json!({ "name": "Ana", "about": "Algo" })).await;
     let (status, body) = f.put(json!({ "name": "", "about": "  " })).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!({ "name": "Luma", "about": "" }));
+    assert_eq!(body, default_body());
     assert_eq!(f.put(json!({})).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(f.put(json!({ "name": "Ana" })).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(f.put(json!({ "about": "Algo" })).await.0, StatusCode::BAD_REQUEST);
@@ -131,7 +141,7 @@ async fn previous_value_is_copied_before_overwriting() {
     let copies: Vec<_> = fs::read_dir(f.data.join("luma-backups")).unwrap().flatten().collect();
     assert_eq!(copies.len(), 1);
     let old: Value = serde_json::from_slice(&fs::read(copies[0].path()).unwrap()).unwrap();
-    assert_eq!(old, json!({ "name": "Ana", "about": "Primera" }));
+    assert_eq!(old, json!({ "name": "Ana", "about": "Primera", "register": "elegante", "humor": "ligero", "length": "escueto" }));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -144,7 +154,7 @@ async fn a_corrupt_file_is_the_default() {
     let f = fixture();
     fs::create_dir_all(&f.data).unwrap();
     fs::write(f.data.join("luma.json"), "{rota").unwrap();
-    assert_eq!(f.call("GET", None, true).await.1, json!({ "name": "Luma", "about": "" }));
+    assert_eq!(f.call("GET", None, true).await.1, default_body());
 }
 
 fn identity(profile: &str, luma: &str) -> Option<String> {
@@ -176,6 +186,39 @@ fn prompt_defaults_when_there_are_no_valid_settings() {
     }
     let Some(long) = identity("null", &json!({ "name": "x".repeat(41), "about": "y".repeat(2001) }).to_string()) else { return };
     assert!(long.starts_with("Eres \"Luma\",") && !long.contains("preferencias_del_usuario"));
+}
+
+#[tokio::test]
+async fn style_choices_are_saved_and_validated_against_the_closed_lists() {
+    let f = fixture();
+    let (status, body) = f.put(json!({ "name": "", "about": "", "register": "culto", "humor": "comico", "length": "detallado" })).await;
+    assert_eq!((status, body["register"].clone(), body["humor"].clone(), body["length"].clone()), (StatusCode::OK, json!("culto"), json!("comico"), json!("detallado")));
+    assert_eq!(f.call("GET", None, true).await.1, body);
+    for bad in [json!({ "register": "formal" }), json!({ "humor": "" }), json!({ "length": "largo" }), json!({ "register": 3 })] {
+        let mut full = json!({ "name": "", "about": "" });
+        full.as_object_mut().unwrap().extend(bad.as_object().unwrap().clone());
+        assert_eq!(f.put(full).await.0, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    // A request without the style fields is refused rather than resetting them.
+    assert_eq!(f.call("PUT", Some(r#"{"name":"Ana","about":""}"#), true).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(f.call("GET", None, true).await.1["register"], "culto");
+}
+
+#[tokio::test]
+async fn an_older_file_without_style_fields_takes_the_defaults() {
+    let f = fixture();
+    fs::create_dir_all(&f.data).unwrap();
+    fs::write(f.data.join("luma.json"), r#"{"name":"Ana","about":"Breve"}"#).unwrap();
+    let body = f.call("GET", None, true).await.1;
+    assert_eq!(body, json!({ "name": "Ana", "about": "Breve", "register": "elegante", "humor": "ligero", "length": "escueto" }));
+}
+
+#[test]
+fn prompt_applies_the_style_and_defaults_unknown_values() {
+    let Some(prompt) = identity("null", r#"{"name":"Ana","about":"","register":"culto","humor":"ninguno","length":"detallado"}"#) else { return };
+    assert!(prompt.contains("Estilo: culto y preciso; sin humor; detallado cuando ayude."));
+    let Some(prompt) = identity("null", r#"{"name":"Ana","register":"raro","humor":4}"#) else { return };
+    assert!(prompt.contains("Estilo: elegante; con un humor ligero y ocasional; escueto: ve al grano."));
 }
 
 #[tokio::test]

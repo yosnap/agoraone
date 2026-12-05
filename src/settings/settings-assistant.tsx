@@ -5,16 +5,13 @@ import {
   type AssistantSettings, type Persona, type ToneKey,
 } from '../api/core';
 import { ModernSelect } from '../ui/modern-select';
+import { ToneSelects } from './tone-selects';
 import { Loading, LoadError } from '../ui/load-state';
 import { engineLabels, modelLabels } from '../assistant/assistant-labels';
 import { ActionButton } from '../ui/action-button';
 import { hereLabel, keystoreName } from '../ui/platform';
 
-const toneNames: Record<ToneKey, string> = { register: 'Registro', humor: 'Humor', length: 'Extensión', address: 'Tratamiento', language: 'Idioma' };
-const toneValues: Record<string, string> = {
-  cercano: 'Cercano', elegante: 'Elegante', culto: 'Culto', ninguno: 'Sin humor', ligero: 'Ligero', comico: 'Cómico',
-  escueto: 'Escueto', detallado: 'Detallado', tu: 'De tú', usted: 'De usted', es: 'Español', en: 'Inglés', auto: 'El del usuario',
-};
+const toneKeys = ['register', 'humor', 'length', 'address', 'language'] as const;
 
 function KeyField({ kind, label }: { kind: 'anthropic' | 'compatible'; label: string }) {
   const [value, setValue] = useState('');
@@ -63,9 +60,7 @@ export function AssistantSettingsCard() {
         <strong>{persona.name}</strong><small>{persona.conveys}</small><small className="muted">{persona.origin}</small>
       </label>)}
     </fieldset>
-    <div className="tone-grid">{(Object.keys(toneNames) as ToneKey[]).map(key => <div key={key} className="field"><label htmlFor={`tone-${key}`}>{toneNames[key]}</label>
-      <ModernSelect id={`tone-${key}`} value={settings.tone[key]} onChange={value => void change({ tone: { ...settings.tone, [key]: value } }, 'Tono')}
-        options={tones[key].map(value => ({ value, label: toneValues[value] ?? value }))}/></div>)}</div>
+    <ToneSelects keys={toneKeys} options={tones} values={settings.tone} idPrefix="tone" onChange={(key, value) => void change({ tone: { ...settings.tone, [key]: value } }, 'Tono')}/>
     <small className="muted">El tono cambia la forma de hablar, nunca las cifras, los avisos ni las confirmaciones.</small>
     <div className="field-row">
       <div className="field"><span>Modelo de Claude</span><div className="segmented" role="group" aria-label="Modelo">{Object.entries(modelLabels).map(([id, label]) =>

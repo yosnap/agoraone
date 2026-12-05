@@ -3,15 +3,17 @@ import { getLumaSettings, type LumaSettings } from '../api/client';
 import { useMountEffect } from '../ui/use-mount-effect';
 
 export const DEFAULT_LUMA_NAME = 'Luma';
+/** What a Luma without saved choices uses; the server holds the same values. */
+export const DEFAULT_LUMA_TONE = { register: 'elegante', humor: 'ligero', length: 'escueto' };
 export const LUMA_NAME_MAX = 40;
 export const LUMA_ABOUT_MAX = 2000;
 
-let current: LumaSettings = { name: DEFAULT_LUMA_NAME, about: '' };
+let current: Pick<LumaSettings, 'name' | 'about'> = { name: DEFAULT_LUMA_NAME, about: '' };
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 
 /** Stores what the server holds for Luma and tells every screen that shows her name. */
-export function setLumaSettings(next: LumaSettings) {
+export function setLumaSettings(next: Pick<LumaSettings, 'name' | 'about'>) {
   const name = next.name.trim() || DEFAULT_LUMA_NAME;
   if (name === current.name && next.about === current.about) return;
   current = { name, about: next.about };
