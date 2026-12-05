@@ -40,8 +40,8 @@ impl Default for LumaSettings {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Body {
-    name: Option<String>,
-    about: Option<String>,
+    name: String,
+    about: String,
 }
 
 fn file(data: &Path) -> PathBuf {
@@ -51,21 +51,24 @@ fn file(data: &Path) -> PathBuf {
 /// The saved settings; a missing, corrupt or invalid file is the default.
 pub fn load(data: &Path) -> LumaSettings {
     let saved = fs::read(file(data)).ok().and_then(|bytes| serde_json::from_slice::<Body>(&bytes).ok());
-    saved.and_then(|b| validate(b.name.as_deref().unwrap_or(""), b.about.as_deref().unwrap_or("")).ok()).unwrap_or_default()
+    saved.and_then(|b| validate(&b.name, &b.about).ok()).unwrap_or_default()
 }
 
 /// Trims and checks both texts. An empty name is "Luma"; an empty text adds nothing.
 pub fn validate(name: &str, about: &str) -> Result<LumaSettings, &'static str> {
+    let name = name.replace("\r\n", "\n");
     let name = name.trim();
+    let about = about.replace("\r\n", "\n");
     let about = about.trim();
-    if name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
+    let bad = |c: char| c.is_control() || c == '\u{2028}' || c == '\u{2029}';
+    if name.chars().count() > MAX_NAME || name.chars().any(bad) {
         return Err("El nombre admite hasta 40 caracteres, sin saltos de línea ni caracteres de control.");
     }
-    if about.chars().count() > MAX_ABOUT || about.chars().any(|c| c.is_control() && c != '\n') {
+    if about.chars().count() > MAX_ABOUT || about.chars().any(|c| bad(c) && c != '\n') {
         return Err("«Sobre ella» admite hasta 2000 caracteres, sin caracteres de control.");
     }
     let name = if name.is_empty() { DEFAULT_NAME } else { name };
-    Ok(LumaSettings { name: name.into(), about: about.replace("\r\n", "\n") })
+    Ok(LumaSettings { name: name.into(), about: about.into() })
 }
 
 /// Copies the current file to the backups folder before it is overwritten; keeps the last 20.
@@ -92,9 +95,13 @@ fn backup(data: &Path) -> std::io::Result<()> {
 fn save(data: &Path, settings: &LumaSettings) -> std::io::Result<()> {
     create_dir_mode(data, true, 0o700)?;
     backup(data)?;
-    let mut out = create_mode_file(&file(data), false, true, 0o600)?;
+    let target = file(data);
+    let temp = data.join("luma.json.tmp");
+    let mut out = create_mode_file(&temp, false, true, 0o600)?;
     out.write_all(&serde_json::to_vec(settings)?)?;
-    out.sync_all()
+    out.sync_all()?;
+    drop(out);
+    fs::rename(&temp, &target)
 }
 
 pub async fn read(State(state): State<Arc<AppState>>) -> Response {
@@ -108,12 +115,14 @@ pub async fn write(State(state): State<Arc<AppState>>, body: Bytes) -> Response 
     let Ok(parsed) = serde_json::from_slice::<Body>(&body) else {
         return error(StatusCode::BAD_REQUEST, "No se pudo procesar la solicitud.");
     };
-    let settings = match validate(parsed.name.as_deref().unwrap_or(""), parsed.about.as_deref().unwrap_or("")) {
+    let settings = match validate(&parsed.name, &parsed.about) {
         Ok(settings) => settings,
         Err(message) => return error(StatusCode::BAD_REQUEST, message),
     };
     let data = state.config.data.clone();
     let saved = settings.clone();
+    // One save at a time: each takes a backup of the previous value and swaps the file.
+    let _turn = state.luma_save.lock().await;
     match tokio::task::spawn_blocking(move || save(&data, &saved)).await {
         Ok(Ok(())) => Json(settings).into_response(),
         _ => error(StatusCode::INTERNAL_SERVER_ERROR, "No se pudieron guardar los ajustes."),

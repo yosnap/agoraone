@@ -80,6 +80,8 @@ pub struct AppState {
     /// Conversations with a turn running, and those whose turn the user stopped.
     pub busy: std::sync::Mutex<std::collections::HashSet<String>>,
     pub stopped: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// Serializes the saves of Luma's settings.
+    pub luma_save: tokio::sync::Mutex<()>,
 }
 
 impl AppState {
@@ -113,6 +115,7 @@ impl AppState {
             backup_memories: true,
             busy: Default::default(),
             stopped: Default::default(),
+            luma_save: Default::default(),
         })
     }
 
