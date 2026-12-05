@@ -52,7 +52,7 @@ export function LumaSettingsCard() {
       {note && <p role="status">{note}</p>}
       <div className="actions" style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', marginTop: 12 }}>
         {!isDefault && <button type="button" className="button" disabled={busy} onClick={() => { setName(''); setAbout(''); setTone(DEFAULT_LUMA_TONE); void send('', '', DEFAULT_LUMA_TONE, 'Restablecido a los valores por defecto. Se ha guardado una copia de lo anterior.'); }}>Restablecer</button>}
-        <button type="submit" className="primary" disabled={busy || !changed || !options}>{busy ? 'Guardando…' : 'Guardar'}</button>
+        <button type="submit" className="button primary" disabled={busy || !changed || !options}>{busy ? 'Guardando…' : 'Guardar'}</button>
       </div>
     </form>
   </article>;
