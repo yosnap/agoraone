@@ -18,6 +18,6 @@ export function AssignAlert({ alertKey, busy, onFrozen, onError }: { alertKey: s
   };
   return <div className="assign-alert">
     <ModernSelect value={choice} onChange={setChoice} options={[{ value: '', label: 'Asignar a…' }, ...options]} disabled={busy || working}/>
-    <button type="button" className="button" disabled={busy || working || !choice} onClick={() => void assign()}>Ver el encargo</button>
+    <button type="button" className="button" disabled={busy || working || !choice} onClick={() => void assign()}>Preparar encargo</button>
   </div>;
 }

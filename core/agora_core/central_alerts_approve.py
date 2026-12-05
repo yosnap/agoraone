@@ -239,12 +239,12 @@ def dismiss(connection: sqlite3.Connection, key: str) -> bool:
 
 def listing(connection: sqlite3.Connection) -> list[dict]:
     """What the Bandeja shows: the exact errand (its text is already cleaned data), never the href, a token nor Central's raw detail."""
-    rows = connection.execute("SELECT key, kind, name, state, reason, errand, fingerprint, first_seen_at, screen_only, capped_at, phone_sent, telegram_message_id FROM central_alert_watch "
+    rows = connection.execute("SELECT key, kind, name, state, reason, errand, fingerprint, first_seen_at, screen_only, capped_at, phone_sent, telegram_message_id, detail FROM central_alert_watch "
                               "WHERE closed_at IS NULL AND state <> 'dismissed' ORDER BY first_seen_at DESC").fetchall()
     out = []
     for row in rows:
         errand = json.loads(row["errand"]) if row["errand"] else None
-        out.append({"key": row["key"], "kind": row["kind"], "name": row["name"], "state": row["state"], "reason": row["reason"], "since": row["first_seen_at"], "screenOnly": bool(row["screen_only"]), "capped": row["capped_at"] is not None and not row["screen_only"] and not row["phone_sent"] and row["telegram_message_id"] is None, "fingerprint": row["fingerprint"],
+        out.append({"key": row["key"], "kind": row["kind"], "name": row["name"], "detail": row["detail"] or "", "state": row["state"], "reason": row["reason"], "since": row["first_seen_at"], "screenOnly": bool(row["screen_only"]), "capped": row["capped_at"] is not None and not row["screen_only"] and not row["phone_sent"] and row["telegram_message_id"] is None, "fingerprint": row["fingerprint"],
                     "errand": errand and {"mode": errand["mode"] if errand.get("mode") in ("launch", *LOCAL_MODES) else "errand", **({"agent": errand["agent"]} if is_launch(errand) else {}),
                                           "bot": target_name(errand), "project": errand["project"], "repo": errand["repo"], "subject": errand["subject"], "body": errand["body"]}})
     return out

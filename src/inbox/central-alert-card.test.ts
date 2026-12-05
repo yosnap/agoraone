@@ -73,3 +73,11 @@ test('una alerta cortada por el tope diario lo dice en la tarjeta mientras se pu
   assert.doesNotMatch(cappedNote({ ...noticeOnly, capped: true }), /aprobarla/);
   assert.equal(cappedNote({ ...withErrand, capped: true, state: 'sent' }), '');
 });
+
+test('la tarjeta resume la alerta en lenguaje humano y el consejo del aviso no duplica el punto', async () => {
+  const { alertSummary, noticeAdvice } = await import('../api/central-alerts');
+  assert.equal(alertSummary({ ...withErrand, kind: 'deps' }), 'Dependencias · Acme · acme/web');
+  assert.equal(alertSummary({ ...noticeOnly, kind: 'server' }), 'Servidor');
+  assert.equal(noticeAdvice({ ...noticeOnly, reason: 'Añade el repositorio en Orca.' }), 'Añade el repositorio en Orca.');
+  assert.equal(noticeAdvice({ ...noticeOnly, reason: 'Sin bot elegido' }), 'Sin bot elegido.');
+});

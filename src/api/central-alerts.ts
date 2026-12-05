@@ -10,7 +10,7 @@ export const LAUNCH_AGENTS: Record<LaunchAgent, string> = { claude: 'Claude Code
 export type AlertsWatchSettings = { enabled: boolean; minutes: number; bots: Partial<Record<AlertBotKind, string>>; serverBot: string | null;
   skipQuiet: boolean; telegram: boolean; notifyResolved: boolean; launchAgent: LaunchAgent; available: { id: string; name: string }[]; problem: string | null };
 export type AlertsWatchSettingsIn = Partial<{ enabled: boolean; minutes: number; bots: Partial<Record<AlertBotKind, string | null>>; serverBot: string | null; skipQuiet: boolean; telegram: boolean; notifyResolved: boolean; launchAgent: LaunchAgent }>;
-export type WatchedAlert = { key: string; kind: string; name: string; state: string; reason: string | null; since: string; fingerprint: string | null;
+export type WatchedAlert = { key: string; kind: string; name: string; /** What Central says about it (data, cleaned by the core). */ detail?: string; state: string; reason: string | null; since: string; fingerprint: string | null;
   screenOnly?: boolean;
   /** The daily cap of phone notices stopped it: it never reached the phone nor Telegram. */
   capped?: boolean;
@@ -26,6 +26,12 @@ export const assignAlert = (key: string, destination: string) => core<{ alert: W
 export type AssignDone = { bot: string; state: string; mode?: string; message?: string; url?: string };
 export const dismissAlert = (key: string) => core<{ dismissed: boolean }>(`/central/alerts-watch/${encodeURIComponent(key)}/dismiss`, {});
 
+const KIND_LABELS: Record<string, string> = { web: 'Web caída', ssl: 'Certificado', deps: 'Dependencias', server: 'Servidor', patches: 'Parches' };
+export const kindLabel = (alert: WatchedAlert) => KIND_LABELS[alert.kind] ?? 'Alerta';
+/** The human summary of a card: type, project and repository, never the errand written for the agent. */
+export const alertSummary = (alert: WatchedAlert) => [kindLabel(alert), alert.errand?.project, alert.errand?.repo].filter(Boolean).join(' · ');
+/** What to do about a notice: the core's reason already carries the concrete step; its closing full stop is never doubled. */
+export const noticeAdvice = (alert: WatchedAlert) => (alert.reason ?? 'No hay destino para arreglarla.').replace(/\.+$/, '') + '.';
 /** A card without an errand is only a notice: nothing can be sent for it. */
 export const isNoticeOnly = (alert: WatchedAlert) => alert.errand === null;
 const SETTLED: Record<string, string> = { sent: 'Ya se envió.', failed: 'El envío falló y no se reintenta.', unsure: 'No se sabe si llegó a enviarse.', sending: 'Se está enviando.' };

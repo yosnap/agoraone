@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { approveAlert, dismissAlert, getWatchedAlerts, isNoticeOnly, canApprove, settledText, canAssign, approveLabel, approveNote, approvedNote, cappedNote, type WatchedAlert } from '../api/central-alerts';
+import { approveAlert, dismissAlert, getWatchedAlerts, isNoticeOnly, canApprove, settledText, canAssign, alertSummary, noticeAdvice, approveLabel, approveNote, approvedNote, cappedNote, type WatchedAlert } from '../api/central-alerts';
 import { LoadError } from '../ui/load-state';
 import { AssignAlert } from './assign-alert';
 import { IssueVisibilityNotice } from './issue-visibility-notice';
@@ -12,11 +12,15 @@ export function CentralAlertCard({ alert, busy, onApprove, onDismiss, onFrozen, 
   return <li className="card inbox-card central-alert-card">
     <div className="card-head"><h3>{alert.name}</h3><span className="muted">{notice ? 'Solo aviso' : alert.screenOnly ? 'Aviso de Central' : 'Alerta crítica'}</span></div>
     {cappedNote(alert) && <p className="fiscal-warning" role="note">{cappedNote(alert)}</p>}
-    {notice ? <p className="muted">Solo es un aviso: {alert.reason ?? 'no hay destino para arreglarla'}. No se puede enviar nada por ella.</p>
+    <p className="muted">{alertSummary(alert)}</p>
+    {alert.detail && <p className="alert-detail"><strong>Central dice:</strong> {alert.detail}</p>}
+    {notice ? <><p className="muted">Solo es un aviso: desde aquí no se puede enviar nada por ella.</p>
+        <p className="alert-advice"><strong>Qué hacer:</strong> {noticeAdvice(alert)}</p></>
       : <>
-        <p className="muted">{alert.errand!.project} · {alert.errand!.repo}</p>
-        <p><strong>{alert.errand!.subject}</strong></p>
-        <pre className="errand-text">{alert.errand!.body}</pre>
+        <details className="errand-details"><summary>Ver el encargo</summary>
+          <p><strong>{alert.errand!.subject}</strong></p>
+          <pre className="errand-text">{alert.errand!.body}</pre>
+        </details>
         <p className="muted">{approveNote(alert)}</p>
         {alert.errand!.mode === 'issue' && canApprove(alert) && <IssueVisibilityNotice alertKey={alert.key}/>}
       </>}
@@ -46,7 +50,7 @@ export function CentralAlerts({ onNote }: { onNote: (text: string) => void }) {
   return <div className="inbox-group">
     <h2>Alertas críticas de Central <span className="muted">· {alerts.length}</span></h2>
     {error && <LoadError message={error}/>}
-    <ul className="inbox-cards">{alerts.map(alert => <CentralAlertCard key={alert.key} alert={alert} busy={busy}
+    <ul className="inbox-cards central-alerts-list">{alerts.map(alert => <CentralAlertCard key={alert.key} alert={alert} busy={busy}
       onApprove={() => void act(() => approveAlert(alert.key, alert.fingerprint ?? ''), approvedNote(alert))}
       onFrozen={frozen => setAlerts(list => list.some(a => a.key === frozen.key) ? list.map(a => a.key === frozen.key ? frozen : a) : [frozen, ...list])} onError={setError}
       onDismiss={() => void act(() => dismissAlert(alert.key), 'Alerta descartada.')}/>)}</ul>
