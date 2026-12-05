@@ -26,11 +26,18 @@ export function useLumaName(): string {
 
 /** The first screen that needs the name asks the server once; a failed read keeps the default. */
 let asked = false;
+let loaded = false;
+function loadLumaSettings() {
+  if (asked || loaded) return;
+  asked = true;
+  getLumaSettings().then(next => { loaded = true; setLumaSettings(next); }).catch(() => { asked = false; });
+}
+/** A failed read is tried again each time the window regains focus, until one succeeds. */
 export function useLoadLumaSettings() {
   useMountEffect(() => {
-    if (asked) return;
-    asked = true;
-    getLumaSettings().then(setLumaSettings).catch(() => { asked = false; });
+    loadLumaSettings();
+    window.addEventListener('focus', loadLumaSettings);
+    return () => window.removeEventListener('focus', loadLumaSettings);
   });
 }
 
@@ -39,9 +46,9 @@ export function lumaFormProblem(name: string, about: string): string | null {
   if (Array.from(name.trim()).length > LUMA_NAME_MAX) return `El nombre admite como máximo ${LUMA_NAME_MAX} caracteres.`;
   if (Array.from(about.trim()).length > LUMA_ABOUT_MAX) return `«Sobre ella» admite como máximo ${LUMA_ABOUT_MAX} caracteres.`;
   // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f]/.test(name)) return 'El nombre no puede llevar saltos de línea ni caracteres de control.';
+  if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(name)) return 'El nombre no puede llevar saltos de línea ni caracteres de control.';
   // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u0009\u000b-\u001f\u007f]/.test(about)) return '«Sobre ella» no admite caracteres de control salvo el salto de línea.';
+  if (/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029]/.test(about.replace(/\r\n/g, '\n'))) return '«Sobre ella» no admite caracteres de control salvo el salto de línea.';
   return null;
 }
 

@@ -17,3 +17,10 @@ test('«Consultar con» distingue a Luma de un perfil con el mismo nombre', () =
   const clash = consultTargetsFor('atlas', profiles);
   assert.deepEqual(clash.map(item => [item.id, item.label]), [['library', 'atlas · biblioteca'], ['p1', 'Atlas']]);
 });
+
+test('rechaza separadores Unicode y controles C1, y acepta CRLF', () => {
+  assert.ok(lumaFormProblem('A B', ''));
+  assert.ok(lumaFormProblem('A\u0085B', ''));
+  assert.ok(lumaFormProblem('', 'x y'));
+  assert.equal(lumaFormProblem('Ana', 'uno\r\ndos'), null);
+});

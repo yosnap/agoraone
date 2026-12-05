@@ -97,7 +97,9 @@
 
 /* Wide reader: opens to the left of the panel, over the city, with its own scroll. */
 .document-reader { position:absolute;right:calc(100% + 14px);top:0;bottom:0;width:min(640px, calc(100vw - 390px - 60px));display:flex;flex-direction:column;gap:12px;background:var(--c-f9f8f0);border:1px solid white;border-radius:18px;box-shadow:0 20px 60px var(--c-193f4033);padding:24px;z-index:19 }
-.detail-panel.expanded .document-reader { width:min(640px, calc(100vw - 900px - 60px)) }
+@media (min-width:1500px) { .detail-panel.expanded .document-reader { width:min(640px, calc(100vw - 960px)) } }
+/* Too narrow to sit beside the wide panel: the reader overlays the screen, as on a phone. */
+@media (min-width:851px) and (max-width:1499px) { .detail-panel.expanded .document-reader { position:fixed;inset:106px 20px 55px 20px;width:auto;right:20px;z-index:30 } }
 .document-reader header { display:flex;justify-content:space-between;align-items:flex-start;gap:16px }
 .document-reader h3 { font:500 21px Manrope,sans-serif;margin:0 0 4px;overflow-wrap:anywhere }
 .document-reader small { color:var(--c-768272);font-size:10px }
