@@ -294,3 +294,31 @@ fn las_credenciales_del_perfil_principal_no_quedan_en_el_entorno_heredado() {
     assert!(stderr.contains("turno False"), "la recarga por turno no la vuelve a cargar");
 }
 
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_hermes_no_verificado_responde_con_su_mensaje_y_no_con_el_generico() {
+    let (_dir, base) = temp();
+    let (installation, home) = (base.join("hermes"), base.join("home"));
+    fs::create_dir_all(&installation).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git").arg("-C").arg(&installation).args(args).output().unwrap();
+        assert!(done.status.success(), "{args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "otro"]);
+    let python = agora_server::hermes::python::system_python().expect("python3");
+    let luma = agora_server::chat::luma_source();
+    for (key, source) in [("agent:agora-00000000-0000-4000-8000-000000000002", AGENT_BRIDGE), ("luma", &luma[..])] {
+        let vars = vec![
+            ("PATH".into(), agora_server::hermes::python::user_path()),
+            ("HOME".into(), home.display().to_string()),
+            ("AGORA_HERMES_PATH".into(), installation.display().to_string()),
+        ];
+        let spawn = Spawn { python: python.clone(), source: source.into(), home: base.clone(), env: vars };
+        let payload = json!({ "type": "turn", "profile": "prueba", "sessionId": "agora-00000000-0000-4000-8000-000000000002", "message": "hola", "action": "check", "history": [] });
+        let error = worker::request(key, &spawn, &payload, None, Duration::from_secs(60)).await.unwrap_err();
+        assert!(error.contains("no es la versión verificada por AgoraOne") && error.contains("esperada d1b46d7, instalada "), "{error}");
+        assert!(error.contains("docs/arranque.md"), "{error}");
+    }
+}

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { DictationButton } from './dictation-button';
+import { unverifiedHermesNotice } from './hermes-commit-notice';
 import { cancelTurn, createConversation, getConversation, sendMessage, type Conversation, type Status, type DocumentSource, type ToolApproval } from '../api/client';
 import { ApprovalCard } from './approval-card';
 
@@ -88,6 +89,7 @@ export function ChatPanel({ status, onConnected, document, onDetach, profile, on
       {busy && <><article className="message user"><strong>Tú</strong><p>{message}</p></article>{usedTools.length > 0 && <p className="tools-used">Herramientas usadas: {usedTools.join(', ')}</p>}{conversation && approvals.map(item => <ApprovalCard key={item.requestId} conversationId={conversation.id} approval={item} label={label} onAnswered={() => setApprovals(previous => previous.filter(other => other.requestId !== item.requestId))}/>)}{partial && <article className="message assistant"><strong>{label} · Hermes</strong><p>{partial}</p></article>}<p className="pending" role="status">{stage}… {elapsed} s{profile && conversation && <button type="button" className="stop-turn" onClick={() => { cancelTurn(conversation.id).catch(() => {}); setStage('Deteniendo'); }}>Detener</button>}</p></>}<div ref={bottom}/>
     </div>
     {error && <p role="alert" className="error">{error}</p>}
+    {unverifiedHermesNotice(status) && <p role="alert" className="notice">{unverifiedHermesNotice(status)}</p>}
     {!ready && <p className="notice">{status?.detail || 'Comprobando el backend…'}</p>}
     {document && <div className="document-attached"><span>Solo lectura: {document.title}</span><button disabled={busy} onClick={onDetach} aria-label="Quitar documento">×</button></div>}
     <form onSubmit={submit}><label htmlFor={fieldId}>Tu mensaje a {label} <span className="chat-shortcut">{sendShortcut} para enviar · ↑ recupera el último</span></label><textarea id={fieldId} aria-keyshortcuts="Enter" onKeyDown={shortcuts} placeholder="¿Qué te gustaría explorar?" maxLength={6000} value={message} onChange={e => setMessage(e.target.value)} disabled={busy || restoring}/><DictationButton disabled={busy || restoring || !ready} onText={spoken => void submit(undefined, spoken)}/><button className="primary" disabled={busy || restoring || !message.trim() || !ready}>{busy ? 'Consultando…' : 'Enviar a Hermes ↗'}</button></form>

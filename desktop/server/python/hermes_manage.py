@@ -185,8 +185,9 @@ def main(request):
     else:
         git = "/usr/bin/git"
     revision = subprocess.check_output([git, "-C", str(installation), "rev-parse", "HEAD"], text=True).strip()
-    if not (revision == EXPECTED_COMMIT and not subprocess.check_output([git, "-C", str(installation), "status", "--porcelain", "--untracked-files=no"], text=True).strip()):
-        raise UserError("La versión de Hermes instalada no está verificada para AgoraOne.")
+    dirty = bool(subprocess.check_output([git, "-C", str(installation), "status", "--porcelain", "--untracked-files=no"], text=True).strip())
+    if revision != EXPECTED_COMMIT or dirty:
+        raise UserError(f"La versión de Hermes instalada no está verificada para AgoraOne (esperada {EXPECTED_COMMIT[:7]}, instalada {revision[:7]}{', con cambios locales' if dirty else ''}). AgoraOne no puede usar esta instalación; consulta docs/arranque.md.")
     sys.path.insert(0, str(installation))
     if (installation / "hermes_bootstrap.py").is_file():
         # Since November 2026 Hermes selects its installed dependencies in its own bootstrap, which every entry

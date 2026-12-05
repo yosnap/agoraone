@@ -120,7 +120,7 @@ fn reply_of(data: &Value) -> Result<String, String> {
 }
 
 /// Luma's bridge source with its helper module registered first.
-fn luma_source() -> String {
+pub fn luma_source() -> String {
     format!(
         "import sys as _s, types as _t\n_m = _t.ModuleType('hermes_identity')\nexec(compile({}, 'hermes_identity.py', 'exec'), _m.__dict__)\n_s.modules['hermes_identity'] = _m\ndel _s, _t, _m\n{LUMA_BRIDGE}",
         serde_json::to_string(IDENTITY).expect("texto")
