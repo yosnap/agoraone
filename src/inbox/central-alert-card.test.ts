@@ -78,6 +78,7 @@ test('la tarjeta resume la alerta en lenguaje humano y el consejo del aviso no d
   const { alertSummary, noticeAdvice } = await import('../api/central-alerts');
   assert.equal(alertSummary({ ...withErrand, kind: 'deps' }), 'Dependencias · Acme · acme/web');
   assert.equal(alertSummary({ ...noticeOnly, kind: 'server' }), 'Servidor');
+  assert.equal(alertSummary({ ...withErrand, kind: 'deps', name: 'Acme' }), 'Dependencias · acme/web', 'el título no se repite');
   assert.equal(noticeAdvice({ ...noticeOnly, reason: 'Añade el repositorio en Orca.' }), 'Añade el repositorio en Orca.');
   assert.equal(noticeAdvice({ ...noticeOnly, reason: 'Sin bot elegido' }), 'Sin bot elegido.');
 });

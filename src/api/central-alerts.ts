@@ -29,7 +29,7 @@ export const dismissAlert = (key: string) => core<{ dismissed: boolean }>(`/cent
 const KIND_LABELS: Record<string, string> = { web: 'Web caída', ssl: 'Certificado', deps: 'Dependencias', server: 'Servidor', patches: 'Parches' };
 export const kindLabel = (alert: WatchedAlert) => KIND_LABELS[alert.kind] ?? 'Alerta';
 /** The human summary of a card: type, project and repository, never the errand written for the agent. */
-export const alertSummary = (alert: WatchedAlert) => [kindLabel(alert), alert.errand?.project, alert.errand?.repo].filter(Boolean).join(' · ');
+export const alertSummary = (alert: WatchedAlert) => [kindLabel(alert), alert.errand?.project === alert.name ? null : alert.errand?.project, alert.errand?.repo].filter(Boolean).join(' · ');
 /** What to do about a notice: the core's reason already carries the concrete step; its closing full stop is never doubled. */
 export const noticeAdvice = (alert: WatchedAlert) => (alert.reason ?? 'No hay destino para arreglarla.').replace(/\.+$/, '') + '.';
 /** A card without an errand is only a notice: nothing can be sent for it. */

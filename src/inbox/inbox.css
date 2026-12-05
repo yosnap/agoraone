@@ -14,7 +14,7 @@
 .central-alerts-list, .central-alerts-list.inbox-cards { grid-auto-rows:auto; align-items:start }
 .central-alert-card { min-height:0; height:auto; min-width:0 }
 .central-alert-card .errand-text { white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; max-width:100%; overflow:auto; max-height:320px; margin:6px 0 0 }
-.central-alert-card .errand-details summary { cursor:pointer }
+.central-alert-card .errand-details summary { cursor:pointer; font-size:12px; font-weight:600 }
 .central-alert-card p { overflow-wrap:anywhere }
 .inbox-card.wide { grid-column:1 / -1 }  /* the note being written gets the whole row: its folder browser and text need room */
 .inbox-card > .inbox-actions { margin-top:auto; padding-top:4px }
