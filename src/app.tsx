@@ -2,6 +2,8 @@ import { FOCUS_FOR, useOfficeFocus } from './office/office-focus';
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { catalogPlaces, servicePlaces } from './data/city';
 import { lumaFooter } from './ui/hermes-commit-notice';
+import { ChatExpandContext, expandedFor } from './ui/chat-expand';
+import { useKeyedEffect } from './ui/use-mount-effect';
 import { consultTargetsFor, useLoadLumaSettings, useLumaName } from './data/luma-name';
 import { getHermesCatalog, type Status, type DocumentSource } from './api/client';
 import { LibraryPanel } from './ui/library-panel';
@@ -55,6 +57,9 @@ export function Office({ status, active, onWaiting, onWatson }: { status: Status
   const [catalog, setCatalog] = useState<HermesCatalog | null>(null);
   const [catalogError, setCatalogError] = useState('');
   useLoadLumaSettings();
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  // Leaving the place (or closing the panel) shrinks it again.
+  useKeyedEffect(selected ?? '', () => setExpandedId(null));
   const lumaName = useLumaName();
   const places = useMemo(() => catalogPlaces(catalog, lumaName), [catalog, lumaName]);
   const selectablePlaces = useMemo(() => [...places, ...servicePlaces(catalog)], [places, catalog]);
@@ -280,9 +285,9 @@ export function Office({ status, active, onWaiting, onWatson }: { status: Status
     {firstPerson && kind === 'city' && !selected && <WalkHud places={selectablePlaces.filter(item => item.kind !== 'service')} onUse={actNear}/>}
     <div className="world-caption" data-theme="light"><span>{copy.caption}</span><small>{copy.hint}</small></div>
     {logOpen && !place && <ActivityLog activity={hermesActivity.activity} catalog={catalog} error={hermesActivity.error} onRetry={hermesActivity.reload} onSelect={select} onClose={() => setLogOpen(false)}/>}
-    {panelPlaces.map(place => <aside key={place.id} hidden={place.id !== selected} className="detail-panel" aria-label={`Espacio ${place.name}`}><button className="close" aria-label="Cerrar espacio" onClick={() => setSelected(null)}>×</button><div className="eyebrow">{place.kind === 'profile' ? 'PERFIL HERMES' : place.kind === 'space' ? 'ESPACIO HERMES' : place.kind === 'vault' ? 'OBSIDIAN · VAULT LOCAL' : place.kind === 'service' ? 'MCP · SERVICIO CONFIGURADO' : place.kind === 'workshop' ? 'AGENTES DE CÓDIGO · ESTE MAC' : 'BIBLIOTECA · AGORAONE'}</div><h2>{place.character || place.name}<span style={{ background: place.color }}/></h2><p className="description">{place.description}</p>
+    {panelPlaces.map(place => <ChatExpandContext.Provider key={place.id} value={{ expanded: expandedFor(expandedId, selected) === place.id, toggle: () => setExpandedId(previous => previous === place.id ? null : place.id) }}><aside hidden={place.id !== selected} className={`detail-panel${expandedFor(expandedId, selected) === place.id ? ' expanded' : ''}`} aria-label={`Espacio ${place.name}`} onKeyDown={event => { if (event.key === 'Escape' && expandedFor(expandedId, selected) === place.id) { event.stopPropagation(); setExpandedId(null); } }}><button className="close" aria-label="Cerrar espacio" onClick={() => setSelected(null)}>×</button><div className="eyebrow">{place.kind === 'profile' ? 'PERFIL HERMES' : place.kind === 'space' ? 'ESPACIO HERMES' : place.kind === 'vault' ? 'OBSIDIAN · VAULT LOCAL' : place.kind === 'service' ? 'MCP · SERVICIO CONFIGURADO' : place.kind === 'workshop' ? 'AGENTES DE CÓDIGO · ESTE MAC' : 'BIBLIOTECA · AGORAONE'}</div><h2>{place.character || place.name}<span style={{ background: place.color }}/></h2><p className="description">{place.description}</p>
       {place.id === 'library' ? <LibraryPanel status={status} onConnected={() => setConnected(true)} inside={inside} onEnter={() => { setVaultRoom(null); setIntegrationsInside(false); setProfileRoom(null); setInside(true); setFirstPerson(true); setSelected(null); }} tab={libraryTab} onTab={setLibraryTab} document={attachments.library} onDetach={() => attach('library')} targets={consultTargets} onConsult={consult} onChanged={changeAttachment} onChatState={state => reportChat('library', state)}/> : place.kind === 'workshop' ? <CodingSessions sessions={coding} discreet={false} now={Date.now()} compact/> : catalog && (place.id === 'mcp-center' ? <IntegrationsPanel catalog={catalog} inside={integrationsInside} onEnter={enterIntegrations} onSelect={select}/> : place.kind === 'vault' ? <VaultPanel key={place.id} vaultId={place.id} listing={vault.listing} error={vault.error} onRetry={vault.reload} inside={vaultRoom === place.id} onEnter={() => enterVault(place.id)} folder={vaultFolder} onFolder={setVaultFolder} onRead={id => openBook(place.id, id)} reading={book?.vault === place.id ? book.note : null} onCreated={id => { vault.reload(); openBook(place.id, id, true); }}/> : place.kind === 'service' ? <ResourcePanel key={place.id} id={place.id} catalog={catalog} onSelect={select} activity={hermesActivity.activity}/> : <HermesPanel key={place.id} id={place.id} catalog={catalog} onSelect={select} status={status} onConnected={() => setConnected(true)} tab={place.id === selected ? profileTab : 'chat'} onTab={setProfileTab} inside={profileRoom === place.id} onEnter={() => enterProfile(place.id)} activity={hermesActivity} document={attachments[place.id]} onDetach={() => attach(place.id)} onChatState={state => reportChat(place.id, state)}/>)}
-    </aside>)}
+    </aside></ChatExpandContext.Provider>)}
     {waitingPlace && <div className="approval-toast" role="alert"><span>{catalog?.profiles.find(profile => profile.id === waitingPlace.id)?.label ?? lumaName} espera tu permiso para usar una herramienta.</span><button onClick={() => openChat(waitingPlace.id)}>Ver conversación</button></div>}
     {firstPerson && kind === 'city' && <CityMinimap places={places} onSelect={select}/>}
     <CommandPalette commands={commands} open={paletteOpen} onOpen={setPaletteOpen} enabled={active}/>

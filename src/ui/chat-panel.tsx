@@ -4,6 +4,7 @@ import { unverifiedHermesNotice } from './hermes-commit-notice';
 import { cancelTurn, createConversation, getConversation, sendMessage, type Conversation, type Status, type DocumentSource, type ToolApproval } from '../api/client';
 import { ApprovalCard } from './approval-card';
 import { useLumaName } from '../data/luma-name';
+import { useChatExpand } from './chat-expand';
 
 export type ChatState = { busy: boolean; approvals: number };
 
@@ -14,6 +15,7 @@ export function ChatPanel({ status, onConnected, document, onDetach, profile, on
   onState?: (state: ChatState) => void;
 }) {
   const lumaName = useLumaName();
+  const expand = useChatExpand();
   const label = profile?.label || lumaName;
   const storageKey = profile ? `agora-profile-conversation-${profile.id}` : 'agora-luma-conversation';
   const [conversation, setConversation] = useState<Conversation | null>(null);
@@ -84,7 +86,7 @@ export function ChatPanel({ status, onConnected, document, onDetach, profile, on
     finally { setBusy(false); setPartial(''); setApprovals([]); setUsedTools([]); }
   }
   return <section className="chat" aria-label={`Conversación con ${label}`}>
-    <div className="chat-heading"><span className="eyebrow">CONVERSACIÓN · HERMES</span><button disabled={busy || restoring} onClick={() => { setConversation(null); setError(''); localStorage.removeItem(storageKey); }}>Nueva</button></div>
+    <div className="chat-heading"><span className="eyebrow">CONVERSACIÓN · HERMES</span><span className="chat-heading-actions">{expand && <button type="button" aria-pressed={expand.expanded} onClick={expand.toggle}>{expand.expanded ? 'Reducir' : 'Ampliar'}</button>}<button disabled={busy || restoring} onClick={() => { setConversation(null); setError(''); localStorage.removeItem(storageKey); }}>Nueva</button></span></div>
     <div className="messages" role="log" aria-live="polite">
       {!conversation?.messages.length && <div className="chat-empty"><span>✧</span><h3>Una idea empieza<br/>con una conversación.</h3><p>{profile ? `Habla con ${label} como en Telegram: su modelo, sus herramientas y su memoria. Antes de cada acción que cambie algo te pedirá permiso aquí. Puedes adjuntar una nota del vault o un documento de la biblioteca con «Consultar con».` : `${lumaName} conversa a través de Hermes. Puedes adjuntar un documento de la biblioteca o una nota del vault.`}</p></div>}
       {conversation?.messages.map((item, index) => <article className={`message ${item.role}`} key={index}><strong>{item.role === 'user' ? 'Tú' : `${label} · Hermes`}</strong><p>{item.content}</p>{item.tools && <small>Herramientas usadas: {item.tools.join(', ')}</small>}{item.sources?.map(source => <small key={source.id}>Documento enviado: {source.title} · versión {source.revision.slice(0, 8)}</small>)}{item.identity && <small>Identidad enviada: {item.identity.files.map(file => `${file.name} (${file.revision.slice(0, 8)})`).join(', ') || 'nombre del perfil; sin archivos de identidad'}</small>}</article>)}
