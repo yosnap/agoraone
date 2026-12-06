@@ -3,6 +3,7 @@ import { fileInvoice, prepareInvoice, type Category, type InvoiceFields, type In
 import { DocumentFields, FolderChoice, place } from './filing-fields';
 import { LoadError, Loading } from '../ui/load-state';
 import { ModernSelect } from '../ui/modern-select';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 /** Filing a payment notice's invoice: what was found (attached PDF or links), the fields read from it, what
  * does not match, and the exact place it goes. Nothing is downloaded or written until «Archivar». */
@@ -18,7 +19,6 @@ export function InvoiceFiling({ messageId, onFiled, onReady }: {
   const [category, setCategory] = useState<Category | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const asked = useRef(false);
   // What is on screen now: a «sí» files these values, never the ones first proposed.
   const current = useRef<{ fields: InvoiceFields | null; source: string; busy: boolean; folderId: number | null; category: Category | null }>(
     { fields: null, source: '', busy: false, folderId: null, category: null });
@@ -35,8 +35,7 @@ export function InvoiceFiling({ messageId, onFiled, onReady }: {
     catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo archivar.'); }
     finally { setBusy(false); }
   };
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     prepareInvoice(messageId).then(found => {
       setPrepared(found); setFields(found.proposal); setFolderId(found.folderId);
       const first = found.source ? `part:${found.source.part}` : found.links[0]?.url ?? '';
@@ -46,7 +45,7 @@ export function InvoiceFiling({ messageId, onFiled, onReady }: {
       onReady?.(found.source && found.doubts.length === 0 && suggested && suggested.kind !== 'personal'
         ? () => file(chosen(current.current.source, found), current.current.fields, found) : null);
     }).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo preparar la factura.'));
-  }
+  });
   if (error && !prepared) return <LoadError message={error}/>;
   if (!prepared || !fields) return <Loading label="Buscando la factura en el correo" lines={2}/>;
   const options = [

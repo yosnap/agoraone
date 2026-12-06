@@ -1,14 +1,14 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getMeetings, kindLabels, type Meeting } from '../api/core';
 import { requestMeeting } from '../meetings/meeting-intent';
 import { ymd } from './calendar-views';
 import { hourMinute } from './event-form';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 /** The meetings recorded in AgoraOne during the days shown, each opening its record in Reuniones. */
 export function AgendaMeetings({ first, last, discreet, onOpen }: { first: Date; last: Date; discreet: boolean; onOpen: () => void }) {
   const [meetings, setMeetings] = useState<Meeting[] | null>(null);
-  const asked = useRef(false);
-  if (!asked.current) { asked.current = true; void getMeetings().then(found => setMeetings(found.meetings)).catch(() => setMeetings([])); }
+  useMountEffect(() => { void getMeetings().then(found => setMeetings(found.meetings)).catch(() => setMeetings([])); });
   const shown = (meetings ?? []).filter(m => ymd(new Date(m.started_at)) >= ymd(first) && ymd(new Date(m.started_at)) <= ymd(last))
     .sort((a, b) => a.started_at.localeCompare(b.started_at));
   if (!shown.length) return null;

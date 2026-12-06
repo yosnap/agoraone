@@ -1,4 +1,5 @@
-import type { Category, FiscalFolder, FolderKind, InvoiceFields } from '../api/core';
+import type { Category, FiscalFolder, FolderKind, InvoiceFields, VatLine } from '../api/core';
+import { addVatLine, breakdownWarning, lineVat, money, removeVatLine, sumLines, worked } from '../fiscal/invoice-breakdown';
 import { ModernSelect } from '../ui/modern-select';
 
 /** The total as the core writes it in the name (same rule as its `amount`): «1.234,5» → «1234,50». */
@@ -24,16 +25,46 @@ export function place(fields: InvoiceFields, kind: FolderKind = 'autonomo', cate
     : `Facturas Entrantes/${match[1]}/${Math.floor((Number(match[2]) - 1) / 3) + 1}T/${name}`;
 }
 
-/** The editable data of an invoice or receipt. */
+/** The editable data of an invoice or receipt: who and when, then the breakdown (base, VAT, withholding, total). */
 export function DocumentFields({ fields, onChange }: { fields: InvoiceFields; onChange: (fields: InvoiceFields) => void }) {
   const set = (key: keyof InvoiceFields) => (event: { target: { value: string } }) => onChange({ ...fields, [key]: event.target.value });
-  return <div className="mail-account-fields">
-    <label className="field">Proveedor o comercio<input value={fields.supplier} onChange={set('supplier')} maxLength={120}/></label>
-    <label className="field">NIF<input value={fields.taxId ?? ''} onChange={set('taxId')} maxLength={20}/></label>
-    <label className="field">Fecha<input type="date" value={fields.issuedOn} onChange={set('issuedOn')}/></label>
-    <label className="field">Total<input value={fields.total} onChange={set('total')} maxLength={20} inputMode="decimal"/></label>
-    <label className="field">Moneda<input value={fields.currency} onChange={set('currency')} maxLength={3}/></label>
-  </div>;
+  const calc = worked(fields);
+  const warning = breakdownWarning(fields);
+  const lines = fields.vatLines ?? [];
+  const several = lines.length > 1;
+  const sums = sumLines(lines);
+  const readOnly = (label: string, value: string) => <label className="field">{label}<input value={value} readOnly/></label>;
+  const setLine = (index: number, key: keyof VatLine, value: string) =>
+    onChange({ ...fields, vatLines: lines.map((line, i) => i === index ? { ...line, [key]: value } : line) });
+  const field = (key: keyof InvoiceFields, label: string, extra: Record<string, unknown> = {}) =>
+    <label className="field">{label}<input value={(fields[key] as string | null | undefined) ?? ''} onChange={set(key)} {...extra}/></label>;
+  return <>
+    <div className="fiscal-manual-grid">
+      {field('supplier', 'Proveedor o comercio', { maxLength: 120 })}
+      {field('taxId', 'NIF', { maxLength: 20 })}
+      {field('number', 'Nº de factura', { maxLength: 40 })}
+      {field('issuedOn', 'Fecha', { type: 'date' })}
+      {several ? <>{readOnly('Base imponible (suma)', money(sums.base))}{readOnly('Cuota de IVA (suma)', money(sums.vat))}</> : <>
+        {field('base', 'Base imponible', { inputMode: 'decimal', maxLength: 20 })}
+        {field('vatRate', '% IVA', { inputMode: 'decimal', maxLength: 8 })}
+        {field('vat', 'Cuota de IVA', { inputMode: 'decimal', maxLength: 20, placeholder: calc.vat !== null ? money(calc.vat) : '' })}
+      </>}
+      {field('withholdingRate', '% IRPF', { inputMode: 'decimal', maxLength: 8 })}
+      {field('withholding', 'IRPF retenido', { inputMode: 'decimal', maxLength: 20, placeholder: calc.withholding !== null ? money(calc.withholding) : '' })}
+      {field('total', 'Total', { inputMode: 'decimal', maxLength: 20 })}
+      {field('currency', 'Moneda', { maxLength: 3 })}
+    </div>
+    {several && <div className="fiscal-vat-lines" role="group" aria-label="Tipos de IVA">
+      {lines.map((line, index) => <div className="fiscal-vat-line" key={index}>
+        <label className="field">Base imponible<input inputMode="decimal" maxLength={20} value={line.base} onChange={(event) => setLine(index, 'base', event.target.value)}/></label>
+        <label className="field">% IVA<input inputMode="decimal" maxLength={8} value={line.rate} onChange={(event) => setLine(index, 'rate', event.target.value)}/></label>
+        <label className="field">Cuota de IVA<input inputMode="decimal" maxLength={20} value={line.vat} placeholder={lineVat(line) !== null ? money(lineVat(line) ?? 0) : ''} onChange={(event) => setLine(index, 'vat', event.target.value)}/></label>
+        <button type="button" className="button" onClick={() => onChange(removeVatLine(fields, index))}>Quitar</button>
+      </div>)}
+    </div>}
+    <div className="fiscal-vat-actions"><button type="button" className="button" onClick={() => onChange(addVatLine(fields))}>Añadir tipo de IVA</button></div>
+    {warning && <p className="fiscal-warning" role="status">{warning}</p>}
+  </>;
 }
 
 /** Which fiscal folder it goes to and, in a personal one, whether it is an expense or a purchase. */

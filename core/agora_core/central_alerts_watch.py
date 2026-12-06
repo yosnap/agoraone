@@ -89,8 +89,9 @@ def _freeze(connection: sqlite3.Connection, target, alert: dict, config: dict, r
         if current and current["state"] == "sending":
             return False
         connection.execute("DELETE FROM central_alert_watch WHERE key = ?", (key,))
-        connection.execute("INSERT INTO central_alert_watch (key, kind, name, first_seen_at, last_seen_at, state, reason, fingerprint, errand, private) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                           (key, kind, name, now(), now(), state, reason, print_, json.dumps(errand, ensure_ascii=False) if errand else None, 1 if routed.get("private") else 0))
+        connection.execute("INSERT INTO central_alert_watch (key, kind, name, first_seen_at, last_seen_at, state, reason, fingerprint, errand, private, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           (key, kind, name, now(), now(), state, reason, print_, json.dumps(errand, ensure_ascii=False) if errand else None, 1 if routed.get("private") else 0,
+                            approve._data(alert.get("detail"), 300)))
         quiet = connection.execute("SELECT phone, telegram FROM central_alert_quiet WHERE key = ?", (key,)).fetchone()
         if quiet:  # it already reached that channel before the old notices were removed: it is not notified again
             connection.execute("UPDATE central_alert_watch SET phone_notified_at = CASE WHEN ? THEN ? END, telegram_notified_at = CASE WHEN ? THEN ? END WHERE key = ?",

@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getCentral, refreshCentral, type CentralState } from '../api/core';
 import { LoadError } from '../ui/load-state';
 import { centralCardView } from './central-card-state';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const serverTone: Record<string, string> = { green: 'good', amber: 'waiting', red: 'bad', grey: 'paused' };
 const serverLabel: Record<string, string> = { green: 'Bien', amber: 'Atención', red: 'Problema', grey: 'Sin datos' };
@@ -11,8 +12,7 @@ export function CentralCard({ discreet }: { discreet: boolean }) {
   const [state, setState] = useState<CentralState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const asked = useRef(false);
-  if (!asked.current) { asked.current = true; getCentral().then(setState).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo leer Central.')); }
+  useMountEffect(() => { getCentral().then(setState).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo leer Central.')); });
   const refresh = async () => {
     setBusy(true); setError('');
     try { setState(await refreshCentral()); } catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo leer Central.'); } finally { setBusy(false); }

@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getSummarizers, levelLabels, type Level, type Summarizer } from '../api/core';
 import { hereLabel, meetingSourcesLabel, recordsSystemAudio } from '../ui/platform';
 import { MusicCard } from './music-card';
 import { moduleOn, useModules } from '../shell/modules';
 import { lastChoice, stopRecording, toggleQuickRecording, useMeetingRecorder } from '../meetings/meeting-recorder';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
@@ -12,8 +13,7 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds
 export function BrainDock() {
   const recorder = useMeetingRecorder();
   const [who, setWho] = useState<Record<Level, Summarizer> | null>(null);
-  const asked = useRef(false);
-  if (!asked.current) { asked.current = true; void getSummarizers().then(setWho).catch(() => setWho(null)); }
+  useMountEffect(() => { void getSummarizers().then(setWho).catch(() => setWho(null)); });
   const live = recorder.phase === 'recording' || recorder.phase === 'stopping';
   const choice = lastChoice();
   const modules = useModules();

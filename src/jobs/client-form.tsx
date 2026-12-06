@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { createClient, getClient, linkCrmdevClient, undistinctClient, updateClient, type OwnClient, type OwnClientFields } from '../api/clients';
 import { LoadError, Loading } from '../ui/load-state';
 import { ActionButton } from '../ui/action-button';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const blank: OwnClientFields = { name: '', company: null, email: null, phone: null, taxId: null, domains: [], notes: null };
 const text = (value: string) => value.trim() || null;
@@ -16,14 +17,13 @@ export function ClientForm({ clientId, onDone, onCancel }: { clientId: number | 
   const [record, setRecord] = useState<OwnClient | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const asked = useRef(false);
   const load = () => {
     if (clientId === null) return;
     setError('');
     getClient(clientId).then(found => { setRecord(found); setFields(found); setDomains(found.domains.join(', ')); })
       .catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo leer el cliente.'));
   };
-  if (!asked.current) { asked.current = true; load(); }
+  useMountEffect(() => { load(); });
   if (!fields) return <div className="card task-form">{error ? <LoadError message={error} onRetry={load}/> : <Loading label="Leyendo el cliente"/>}</div>;
   const set = (name: keyof OwnClientFields) => (event: { target: { value: string } }) => setFields({ ...fields, [name]: event.target.value });
   const save = async () => {

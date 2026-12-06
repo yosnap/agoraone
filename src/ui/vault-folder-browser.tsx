@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { listVaultNotes } from '../api/client';
 import { clientFolder, projectsBase } from '../inbox/project-note-text';
 import { FolderBrowser, withParents } from './folder-browser';
+import { useKeyedEffect } from './use-mount-effect';
 
 /** Every folder of the vault, the ancestors of the notes' folders included («A/B/C» gives A, A/B and A/B/C). */
 function allFolders(noteFolders: string[]): string[] {
@@ -29,14 +30,13 @@ export function VaultFolderBrowser({ vaultId, vaultName: label, client, value, o
   const [folders, setFolders] = useState<string[] | null>(null);
   const [error, setError] = useState('');
   const [planned, setPlanned] = useState<string[]>([]);  // the suggested folder when it does not exist yet
-  const asked = useRef('');
+  const [attempt, setAttempt] = useState(0);  // «Reintentar» asks again
   // Every choice says which vault it is for: the parent drops one that arrives late from another vault.
   const onChange = (folder: string) => tell(vaultId, folder);
-  if (asked.current !== vaultId) {
-    asked.current = vaultId;
+  useKeyedEffect(`${vaultId}#${attempt}`, current => {
     setFolders(null); setError(''); setPlanned([]);
     void listVaultNotes(vaultId).then(listing => {
-      if (asked.current !== vaultId) return;
+      if (!current()) return;
       const found = allFolders(listing.notes.map(note => note.folder));
       setFolders(found);
       if (value === null) {
@@ -44,9 +44,9 @@ export function VaultFolderBrowser({ vaultId, vaultName: label, client, value, o
         if (first && !found.includes(first)) setPlanned(withParents(first));  // the client's new folder stays reachable while browsing
         onChange(first);
       }
-    }).catch(failure => { if (asked.current === vaultId) setError(failure instanceof Error ? failure.message : 'No se pudieron leer las carpetas del vault.'); });
-  }
-  if (error) return <p className="dictation-error" role="alert">{error} <button type="button" className="button" onClick={() => { asked.current = ''; setError(''); }}>Reintentar</button></p>;
+    }).catch(failure => { if (current()) setError(failure instanceof Error ? failure.message : 'No se pudieron leer las carpetas del vault.'); });
+  });
+  if (error) return <p className="dictation-error" role="alert">{error} <button type="button" className="button" onClick={() => setAttempt(n => n + 1)}>Reintentar</button></p>;
   if (!folders || value === null) return <p className="muted">Leyendo las carpetas del vault…</p>;
   return <FolderBrowser label={label} folders={folders} planned={planned} value={value} onChange={onChange} ariaLabel="Carpeta del vault"/>;
 }

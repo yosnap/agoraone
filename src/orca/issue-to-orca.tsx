@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getWaitingSessions, handoffIssue, type OrcaProject, type WaitingSession } from '../api/core';
 import { OrcaLaunch } from './orca-launch';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const tools = { claude: 'Claude Code', codex: 'Codex' };
 
@@ -12,10 +13,9 @@ function ToOpenSession({ repo, url, onClose }: { repo: string; url: string; onCl
   const [state, setState] = useState<{ busy?: boolean; done?: string; error?: string }>({});
   const [copied, setCopied] = useState(false);
   const copy = (text: string) => { void navigator.clipboard?.writeText(text).then(() => setCopied(true)).catch(() => setCopied(false)); };
-  const asked = useRef(false);
   const look = () => { setFound(null); setState({}); void getWaitingSessions(repo, url).then(next => { setFound(next); setChosen(next.sessions[0]?.id ?? ''); })
     .catch(failure => setState({ error: failure instanceof Error ? failure.message : 'No se pudieron leer las sesiones de Orca.' })); };
-  if (!asked.current) { asked.current = true; look(); }
+  useMountEffect(() => { look(); });
   const send = async () => {
     setState({ busy: true });
     try { await handoffIssue(repo, url, chosen); setState({ done: 'Escrito en la sesión, sin enviar: revísalo en Orca y pulsa Enter allí.' }); }

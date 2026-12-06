@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { createVaultNote, getHermesCatalog } from '../api/client';
 import { dismissProposal } from '../api/core';
 import { Markdown } from '../ui/markdown';
 import { ModernSelect } from '../ui/modern-select';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 export type ProposedNote = { title: string; folder: string; content: string };
 type NoteProposal = { id: string; note: ProposedNote; state: 'open' | 'busy' | 'made' | 'dismissed' | 'failed'; result?: string };
@@ -57,12 +58,14 @@ function NoteCard({ proposal, state, vaults }: { proposal: NoteProposal; state: 
 }
 
 export function NoteProposals({ state }: { state: ReturnType<typeof useNoteProposals> }) {
+  return state.list.length ? <NoteList state={state}/> : null;
+}
+
+/** Mounted only while a proposal is open: the vaults are read then, once, and never while rendering. */
+function NoteList({ state }: { state: ReturnType<typeof useNoteProposals> }) {
   const [vaults, setVaults] = useState<{ id: string; name: string }[]>([]);
-  const asked = useRef(false);
-  if (!asked.current && state.list.length) {
-    asked.current = true;
+  useMountEffect(() => {
     void getHermesCatalog().then(catalog => setVaults((catalog.vaults ?? []).filter(v => v.available))).catch(() => undefined);
-  }
-  if (!state.list.length) return null;
+  });
   return <>{state.list.map(proposal => <NoteCard key={proposal.id} proposal={proposal} state={state} vaults={vaults}/>)}</>;
 }

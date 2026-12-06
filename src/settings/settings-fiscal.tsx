@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   addFiscalFolder, applyFolderPlan, changeFiscalFolder, chooseFiscalFolder, getFiscalFolders, getFiscalReading, getFolderPlan, getScopes, putFiscalReading, removeFiscalFolder,
   type FiscalFolder, type FolderKind, type FolderPlan, type Scope,
@@ -8,6 +8,7 @@ import { ModernSelect } from '../ui/modern-select';
 import { hereLabel } from '../ui/platform';
 import { FolderLogo } from './provider-logos';
 import { ActionButton } from '../ui/action-button';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 export const kindLabels: Record<FolderKind, string> = { autonomo: 'Autónomo', empresa: 'Empresa', personal: 'Personal' };
 const kinds = (Object.keys(kindLabels) as FolderKind[]).map(value => ({ value, label: kindLabels[value] }));
@@ -34,13 +35,11 @@ export function FiscalSettingsCard() {
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [withClaude, setWithClaude] = useState<boolean | null>(null);
-  const asked = useRef(false);
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     getFiscalReading().then(found => setWithClaude(found.withClaude)).catch(() => undefined);
     Promise.all([getFiscalFolders(), getScopes()]).then(([found, known]) => { setFolders(found.folders); setScopes(known.scopes); })
       .catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer las carpetas.'));
-  }
+  });
   const fail = (failure: unknown, fallback: string) => setError(failure instanceof Error ? failure.message : fallback);
   const act = async (work: () => Promise<{ folders: FiscalFolder[] }>, done: string) => {
     setError(''); setNote('');

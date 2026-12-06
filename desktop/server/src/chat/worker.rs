@@ -21,6 +21,17 @@ use crate::js::{js_string, number, slice_utf16};
 
 pub const FAILURE: &str = "Hermes no completó la petición. No se ha guardado este turno; puedes reintentarlo.";
 pub const UPDATE_PENDING: &str = "Hermes tiene una actualización o reparación sin terminar. Ábrelo una vez o ejecuta «hermes update» y vuelve a intentarlo: AgoraOne no repara Hermes.";
+
+/// Tells a Hermes installation that is not the verified one, with the commits (never retry-worthy).
+pub fn unverified_message(event: &Value) -> String {
+    let short = |key: &str| event.get(key).and_then(Value::as_str).filter(|v| !v.is_empty() && v.len() <= 40 && v.chars().all(|c| c.is_ascii_hexdigit())).unwrap_or("?").to_string();
+    let dirty = if event.get("dirty") == Some(&Value::Bool(true)) { ", con cambios locales" } else { "" };
+    format!(
+        "Tu Hermes no es la versión verificada por AgoraOne (esperada {}, instalada {}{dirty}). AgoraOne no puede conversar con esta instalación; consulta docs/arranque.md.",
+        short("expected"),
+        short("installed")
+    )
+}
 const MAX_OUTPUT: usize = 8_000_000;
 const IDLE: Duration = Duration::from_secs(5 * 60);
 const PER_KIND: usize = 4;
@@ -37,7 +48,7 @@ pub struct Spawn {
 }
 
 struct Pending {
-    reply: oneshot::Sender<Result<Value, &'static str>>,
+    reply: oneshot::Sender<Result<Value, String>>,
     progress: Option<Progress>,
 }
 
@@ -91,7 +102,7 @@ fn discard(key: &str, worker: &Arc<Worker>) {
         state.pending.take()
     };
     if let Some(pending) = pending {
-        let _ = pending.reply.send(Err(FAILURE));
+        let _ = pending.reply.send(Err(FAILURE.into()));
     }
     let worker = worker.clone();
     tokio::spawn(async move {
@@ -194,10 +205,15 @@ fn start(key: &str, spawn: &Spawn) -> Result<Arc<Worker>, String> {
             if event.get("type").and_then(Value::as_str) == Some("done") {
                 if event.get("ok") != Some(&Value::Bool(true)) {
                     // The one failure the user can fix: say how, instead of the generic message.
-                    if event.get("error").and_then(Value::as_str) == Some("hermes_update_pending")
+                    let known = match event.get("error").and_then(Value::as_str) {
+                        Some("hermes_update_pending") => Some(UPDATE_PENDING.to_string()),
+                        Some("unverified_hermes") => Some(unverified_message(&event)),
+                        _ => None,
+                    };
+                    if let Some(message) = known
                         && let Some(pending) = state.pending.take()
                     {
-                        let _ = pending.reply.send(Err(UPDATE_PENDING));
+                        let _ = pending.reply.send(Err(message));
                     }
                     break;
                 }
@@ -285,7 +301,7 @@ pub async fn request(key: &str, spawn: &Spawn, payload: &Value, progress: Option
     if !written {
         discard(key, &worker);
     }
-    answer.await.map_err(|_| FAILURE.to_string())?.map_err(str::to_string)
+    answer.await.map_err(|_| FAILURE.to_string())?
 }
 
 /// Sends a line to a conversation's bridge while it has a turn running (an approval answer or a cancel).
@@ -297,5 +313,20 @@ pub async fn send(key: &str, payload: &Value) -> bool {
     match worker.stdin.lock().await.as_mut() {
         Some(stdin) => stdin.write_all(format!("{payload}\n").as_bytes()).await.is_ok(),
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unverified_message_names_both_commits_and_does_not_invite_retrying() {
+        let message = unverified_message(&json!({ "error": "unverified_hermes", "expected": "d1b46d7", "installed": "e9e4349", "dirty": false }));
+        assert!(message.contains("esperada d1b46d7, instalada e9e4349)"), "{message}");
+        assert!(message.contains("docs/arranque.md") && !message.contains("reintentar"));
+        let dirty = unverified_message(&json!({ "expected": "d1b46d7", "installed": "d1b46d7", "dirty": true }));
+        assert!(dirty.contains("con cambios locales"));
+        assert!(unverified_message(&json!({ "installed": "no es un commit; rm -rf" })).contains("instalada ?"));
     }
 }

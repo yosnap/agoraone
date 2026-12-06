@@ -1,3 +1,4 @@
+import type { CatalogEntry } from '../api/client';
 import type { AgentStatus } from '../office/agent-state';
 import { Canvas } from '@react-three/fiber';
 import { PCFShadowMap } from 'three';
@@ -32,7 +33,7 @@ class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean
 export function City({ places, paused = false, statuses = {}, coding = [], selected, onSelect, firstPerson, blocked, inside = false, integrations = false, room, services = [], onBrowse, onExit, onStation, activity, vault, onShelf, onBook, daylight = daylightAt(new Date(), 'day') }: {
   places: Place[]; paused?: boolean; statuses?: Record<string, AgentStatus>; coding?: CodingSession[];
   selected: string | null; onSelect: (id: string) => void; firstPerson: boolean; blocked: boolean;
-  inside?: boolean; onBrowse: () => void; onExit: () => void;
+  inside?: boolean; onBrowse: (kind?: CatalogEntry['kind']) => void; onExit: () => void;
   integrations?: boolean; services?: ServiceGroup[]; daylight?: Daylight;
   room?: ProfileRoom; onStation?: (station: RoomStation) => void; activity?: HermesActivity | null;
   vault?: { name: string; shelves: VaultShelf[] }; onShelf?: (folder: string | null) => void; onBook?: (id: string) => void;

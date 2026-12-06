@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   changeChatAccount, getChatSettings, getScopes, levelLabels, putChatKey, syncChat, testChat,
   type ChatAccount, type ChatSettings, type ChatSyncResult, type Level, type Scope,
@@ -9,6 +9,7 @@ import { Loading, LoadError } from '../ui/load-state';
 import { WhatsAppRulesCard } from './settings-whatsapp-rules';
 import { ActionButton } from '../ui/action-button';
 import { keystoreName } from '../ui/platform';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const statusLabels: Record<ChatAccount['status'], string> = {
   pending: 'Pendiente de leer', ok: 'Conectada', auth: 'Revisa la clave', unreachable: 'Sin conexión', error: 'Error',
@@ -49,13 +50,12 @@ function WhatsAppConnectionCard() {
   const [forgetting, setForgetting] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
-  const asked = useRef(false);
   const load = () => {
     setError('');
     Promise.all([getChatSettings(), getScopes()]).then(([found, known]) => { setState(found); setScopes(known.scopes); })
       .catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo leer el ajuste de WhatsApp.'));
   };
-  if (!asked.current) { asked.current = true; load(); }
+  useMountEffect(() => { load(); });
   /** Runs one action; `work` returns the new settings (or null) and the note to show. */
   const run = async (name: string, work: () => Promise<[ChatSettings | null, string]>) => {
     setBusy(name); setError(''); setNote('');

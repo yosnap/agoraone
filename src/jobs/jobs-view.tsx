@@ -15,6 +15,7 @@ import { CommissionForm, type ProfileChoice } from './commission-form';
 import './jobs.css';
 import { useTabCounts, withCount } from '../shell/tab-counts';
 import { ActionButton } from '../ui/action-button';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 type Period = '24h' | '7d' | '30d';
 const periods: { id: Period; label: string; days: number }[] = [{ id: '24h', label: '24 h', days: 1 }, { id: '7d', label: '7 días', days: 7 }, { id: '30d', label: '30 días', days: 30 }];
@@ -71,11 +72,9 @@ export function JobsView({ discreet }: { discreet: boolean }) {
   const [tab, setTab] = useState<'work' | 'clients'>(takeJobsTab);
   const onClients = useRef(false);  // the timer does not refresh the work while the «Clientes» tab is open
   onClients.current = tab === 'clients';
-  const started = useRef(false);
   const request = useRef(0);
-  // The refresh lives while the section is on screen: leaving it stops the timer.
+  // The refresh lives while the section is on screen: leaving it stops the timer (the cleanup of the mount effect).
   const timer = useRef<number | undefined>(undefined);
-  const holder = useRef((node: HTMLElement | null) => { if (!node) window.clearTimeout(timer.current); }).current;
   const load = async () => {
     const mine = ++request.current;
     try {
@@ -86,8 +85,7 @@ export function JobsView({ discreet }: { discreet: boolean }) {
     } catch (failure) { if (mine === request.current) setError(failure instanceof Error ? failure.message : 'No se pudieron leer los trabajos.'); }
   };
   const action = useAction(() => void load());
-  if (!started.current) {
-    started.current = true;
+  useMountEffect(() => {
     void load();
     getHermesCatalog().then(catalog => setProfileList(catalog.profiles.map(p => ({ id: p.id, name: p.name, label: p.label || p.name })))).catch(() => undefined);
     getJobsSettings().then(found => setCentral(found.central)).catch(() => setCentral('default'));
@@ -97,7 +95,8 @@ export function JobsView({ discreet }: { discreet: boolean }) {
       timer.current = window.setTimeout(tick, REFRESH);
     };
     timer.current = window.setTimeout(tick, REFRESH);
-  }
+    return () => window.clearTimeout(timer.current);
+  });
   const { counts: tabCounts } = useTabCounts();
   const labelOf = (id: string | null, fallback: string | null = null) => (id && labels[id]) || fallback || id || 'sin perfil';
   const profiles = work ? Object.entries(work.profiles).filter(([id]) => profile === ALL || id === profile) : [];
@@ -116,7 +115,7 @@ export function JobsView({ discreet }: { discreet: boolean }) {
   const ready = work && !work.dispatcher ? { ok: false, why: 'La configuración del perfil raíz de Hermes desactiva el despachador del kanban en su gateway (kanban.dispatch_in_gateway): puede que nadie recoja el encargo, salvo que el gateway de otro perfil lo tenga activo.' }
     : ['stopped', 'stale', 'missing'].includes(gateway) ? { ok: false, why: 'El gateway de Hermes no está en marcha: el encargo esperará en el kanban hasta que arranque.' }
     : { ok: true, why: '' };
-  return <section className="page jobs" aria-labelledby="jobs-title" ref={holder}>
+  return <section className="page jobs" aria-labelledby="jobs-title">
     <div className="eyebrow">TRABAJOS{discreet ? ' · MODO DISCRETO' : ''}</div>
     <h1 id="jobs-title">Trabajos</h1>
     <p className="page-lead">Las tareas programadas y el kanban de todos tus perfiles de Hermes, con el tiempo y los tokens que Hermes ha registrado en cada ejecución. Los cambios usan las funciones de Hermes y solo ocurren al pulsar cada botón.</p>

@@ -3,6 +3,8 @@ import { WorldLabel } from './world-label';
 import { StandingPerson } from './standing-person';
 import { BoxGeometry } from 'three';
 import { meterUV, SurfaceMaterial } from './surfaces';
+import type { CatalogEntry } from '../api/client';
+import { useLumaName } from '../data/luma-name';
 import { Furniture, Glow, Rug, type Item } from './room-furniture';
 
 export const libraryObstacles = [
@@ -38,7 +40,7 @@ export function Pendant({ x, z }: { x: number; z: number }) {
   </group>;
 }
 
-function Bookshelf({ x, onBrowse }: { x: number; onBrowse: () => void }) {
+function Bookshelf({ x, label, onBrowse }: { x: number; label: string; onBrowse: () => void }) {
   return <group position={[x, 0, -3.5]} rotation={[0, x < 0 ? Math.PI / 2 : -Math.PI / 2, 0]}>
     <mesh position={[0, 1.8, 0]} castShadow><boxGeometry args={[4, 3.6, 0.65]}/><meshStandardMaterial color="#554839"/></mesh>
     {[0.6, 1.5, 2.4].map((y, row) => <group key={y}>
@@ -48,12 +50,13 @@ function Bookshelf({ x, onBrowse }: { x: number; onBrowse: () => void }) {
       </mesh>)}
     </group>)}
     <WorldLabel position={[0, 3.9, 0.4]} distanceFactor={10}>
-      <button className="place-label" onClick={onBrowse}>Abrir estantería · documentos</button>
+      <button className="place-label" onClick={onBrowse}>{label}</button>
     </WorldLabel>
   </group>;
 }
 
-export function LibraryInterior({ onBrowse, onChat, onExit, seed }: { onBrowse: () => void; onChat: () => void; onExit: () => void; seed: number }) {
+export function LibraryInterior({ onBrowse, onChat, onExit, seed }: { onBrowse: (kind?: CatalogEntry['kind']) => void; onChat: () => void; onExit: () => void; seed: number }) {
+  const lumaName = useLumaName();
   const floor = useMemo(() => meterUV(new BoxGeometry(14, 0.24, 16)), []);
   return <group>
     <hemisphereLight args={['#fff4dc', '#b49a74', 1]}/>
@@ -77,12 +80,12 @@ export function LibraryInterior({ onBrowse, onChat, onExit, seed }: { onBrowse: 
       <mesh><boxGeometry args={[0.08, 2.3, 0.08]}/><meshStandardMaterial color="#3a3226"/></mesh>
     </group>))}
     {[-6.83, 6.83].map(x => <mesh key={x} position={[x, 0.55, 3]}><boxGeometry args={[0.06, 1.1, 9.6]}/><meshStandardMaterial color="#5b4630" roughness={0.6}/></mesh>)}
-    <Bookshelf x={-5.5} onBrowse={onBrowse}/><Bookshelf x={5.5} onBrowse={onBrowse}/>
+    <Bookshelf x={-5.5} label="Documentos de ejemplo" onBrowse={() => onBrowse('example')}/><Bookshelf x={5.5} label="Tus documentos" onBrowse={() => onBrowse('private')}/>
     <group position={[0, 0, -1.5]}>
       <mesh position={[0, 1, 0]} castShadow><boxGeometry args={[3.6, 0.18, 1.5]}/><meshStandardMaterial color="#a88b60"/></mesh>
       {[-1.4, 1.4].map(x => <mesh key={x} position={[x, 0.5, 0]}><boxGeometry args={[0.2, 1, 1.1]}/><meshStandardMaterial color="#55483a"/></mesh>)}
-      <mesh position={[0, 1.16, 0]} onClick={onBrowse}><boxGeometry args={[0.9, 0.12, 0.65]}/><meshStandardMaterial color="#dcc78a"/></mesh>
-      <WorldLabel position={[0, 1.9, 0]} distanceFactor={9}><button className="character-label" onClick={onChat}>Conversar con Luma</button></WorldLabel>
+      <mesh position={[0, 1.16, 0]} onClick={() => onBrowse()}><boxGeometry args={[0.9, 0.12, 0.65]}/><meshStandardMaterial color="#dcc78a"/></mesh>
+      <WorldLabel position={[0, 1.9, 0]} distanceFactor={9}><button className="character-label" onClick={onChat}>Conversar con {lumaName}</button></WorldLabel>
     </group>
     <StandingPerson seed={seed} color="#e7bd6a" position={[0, 0, -3.1]} onClick={onChat}/>
     <mesh position={[0, 2.8, -7.8]}><boxGeometry args={[5, 1.9, 0.1]}/><meshStandardMaterial color="#152e2b"/></mesh>

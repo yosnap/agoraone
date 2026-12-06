@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { refreshCentral } from '../api/core';
 import { refreshCrmdevClients } from '../api/crmdev';
 import { assignCrmdevOrg, confirmBatch, dismissPending, getCrmdevPending, previewBatch, type CrmdevPending, type PendingItem, type PendingKind } from '../api/clients';
@@ -8,6 +8,7 @@ import { LoadError, Loading } from '../ui/load-state';
 import { ModernSelect } from '../ui/modern-select';
 import { BatchReview } from './batch-review';
 import { SyncTable, type SyncGroup, type SyncItem, type SyncRow, type SyncSecondary } from './sync-table';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 export const KIND_LABELS: Record<string, string> = { CLIENT: 'De cliente', OWN: 'Propio', TRAINING: 'Formación', EXPERIMENT: 'Experimento' };
 export const CENTRAL_STATUS: Record<string, string> = { ACTIVE: 'Activo', MAINTENANCE: 'Mantenimiento', DORMANT: 'En pausa', ARCHIVED: 'Archivado' };
@@ -81,7 +82,6 @@ export function CrmdevFromCentral({ discreet, onChanged, org: shown }: { discree
   const [reviewing, setReviewing] = useState<{ items: SyncItem[]; org: string | undefined } | null>(null);
   const [chosenOrg, setChosenOrg] = useState('');
   const [busy, setBusy] = useState(false);
-  const asked = useRef(false);
   const load = (all = withDismissed) => {
     getCrmdevPending(all).then(found => { setData(found); setError(''); })
       .catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo comparar con Central.'));
@@ -93,7 +93,7 @@ export function CrmdevFromCentral({ discreet, onChanged, org: shown }: { discree
     setBusy(false);
     load();
   };
-  if (!asked.current) { asked.current = true; load(false); }
+  useMountEffect(() => { load(false); });
   if (!data) return error ? <LoadError message={error} onRetry={() => load()}/> : <Loading label="Comparando Central y CRMDev" lines={3}/>;
   if (!data.active) return <p className="muted">Para comparar, enciende y lee Central (Conectores) y vuelve a leer CRMDev.</p>;
   const dismiss = async (row: SyncRow) => {

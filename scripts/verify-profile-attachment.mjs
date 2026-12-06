@@ -16,14 +16,14 @@ try {
   // Initial scene load only: headless Chromium renders WebGL in software (~2 fps), so allow it time.
   await page.getByRole('button', { name: 'Luma', exact: true }).click({ timeout: 120_000 });
   await page.getByRole('button', { name: 'Documentos', exact: true }).click();
-  await page.getByLabel('Buscar por título').fill('huerto');
-  await page.getByRole('button', { name: 'Huerto orbital · ejemplo' }).click();
-  await page.getByText('SEMILLA-582', { exact: false }).waitFor();
+  await page.getByLabel('Buscar por título').fill('Biblioteca');
+  await page.getByRole('button', { name: 'Cómo usar la Biblioteca y Luma' }).click();
+  await page.getByText('Preguntar a Luma sobre un documento', { exact: false }).waitFor();
   await page.getByLabel('Consultar con').click();
   await page.locator('.modern-select-list [role=option]').filter({ hasText: new RegExp(`^${profile}$`) }).click();
   await page.getByRole('button', { name: `Consultar este documento con ${profile}` }).click();
   const chat = page.getByRole('region', { name: `Conversación con ${profile}` });
-  await chat.getByText(/Solo lectura: Huerto orbital/).waitFor();
+  await chat.getByText(/Solo lectura: Cómo usar la Biblioteca y Luma/).waitFor();
   assert.match(await chat.innerText(), /con el texto del documento adjunto/);
   await page.getByRole('button', { name: 'Cerrar espacio' }).click().catch(() => {});
   await page.getByRole('button', { name: 'Luma', exact: true }).first().click();

@@ -67,7 +67,9 @@ def test_a_server_without_a_bot_is_a_notice_and_never_a_launch(database, monkeyp
 
 def test_without_repository_or_with_one_not_in_orca_it_is_a_notice(database, monkeypatch):
     assert "repositorio de GitHub" in go(database, monkeypatch, alert(), central=Central(record={**RECORD, "repoUrl": None}))["reason"]
-    assert "registrado en Orca" in go(database, monkeypatch, alert(), central=Central(record={**RECORD, "repoUrl": "https://github.com/ejemplo/otro"}))["reason"]
+    not_in_orca = go(database, monkeypatch, alert(), central=Central(record={**RECORD, "repoUrl": "https://github.com/ejemplo/otro"}))["reason"]
+    assert "ejemplo/otro no está registrado en Orca" in not_in_orca and "Añádelo en Orca" in not_in_orca
+    assert "Asigna un repositorio de GitHub al proyecto en Central" in go(database, monkeypatch, alert(), central=Central(record={**RECORD, "repoUrl": None}))["reason"]
 
 
 @pytest.mark.parametrize("record", [{**RECORD, "repoUrl": None}, {**RECORD, "repoUrl": "https://github.com/ejemplo/otro"}])
@@ -128,3 +130,8 @@ def test_the_reason_of_orca_reaches_the_assignment_and_fits_the_column(database,
     long = type("Long", (), {"__call__": lambda self, *a, **k: (_ for _ in ()).throw(routing.orca_launch.OrcaError("x" * 500))})()
     monkeypatch.setattr(routing.orca_bots, "handle", lambda c, r: long())
     assert len(routing.route(database, object(), alert(), CONFIG, orca)["reason"]) == 200
+
+
+def test_the_reason_without_a_target_says_where_to_choose_it(database, monkeypatch):
+    reason = go(database, monkeypatch, {**alert(), "href": "/otra-cosa"})["reason"]
+    assert "Asignar a…" in reason and not reason.endswith("..")

@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getLocalModels, getMeetingSettings, getSummarizers, levelLabels, putMeetingSettings, type Level, type MeetingSettings, type Summarizer } from '../api/core';
 import { LoadError, Loading } from '../ui/load-state';
 import { ModernSelect } from '../ui/modern-select';
 import { ActionButton } from '../ui/action-button';
 import { hereLabel } from '../ui/platform';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 /** The model on this machine that summarizes meetings marked «solo en este Mac» or private (LM Studio,
  * Ollama or any server with the OpenAI chat API on 127.0.0.1). Normal meetings are summarized by Claude. */
@@ -14,10 +15,8 @@ export function MeetingSettingsCard() {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
   const [who, setWho] = useState<Record<Level, Summarizer> | null>(null);
-  const asked = useRef(false);
   const refreshWho = () => void getSummarizers().then(setWho).catch(() => setWho(null));
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     refreshWho();
     // Start from the chosen server, else the one open now, and list its models straight away.
     void getMeetingSettings().then(next => {
@@ -27,7 +26,7 @@ export function MeetingSettingsCard() {
       if (next.local_url || next.detected) void look(start);
     })
       .catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer los ajustes.'));
-  }
+  });
   async function look(address: string) {
     setError(''); setSaved(''); setModels(null);
     try { setModels((await getLocalModels(address)).models); } catch (failure) { setError(failure instanceof Error ? failure.message : 'No responde.'); }

@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { chooseLibraryFolder, getLibrary, putLibraryFolders } from '../api/core';
 import { LoadError } from '../ui/load-state';
 import { ActionButton } from '../ui/action-button';
 import { isWindows } from '../ui/platform';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 /** The folders of the user's own music (1.5): AgoraOne indexes them by artist, album and title and plays them in
  * its own player; it only reads them. On macOS they are picked with the system's chooser. */
@@ -11,9 +12,8 @@ export function MusicSettingsCard() {
   const [total, setTotal] = useState(0);
   const [typed, setTyped] = useState('');
   const [error, setError] = useState('');
-  const asked = useRef(false);
   const load = () => getLibrary('').then(found => { setFolders(found.folders); setTotal(found.total); }).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo leer.'));
-  if (!asked.current) { asked.current = true; void load(); }
+  useMountEffect(() => { void load(); });
   const save = async (next: string[]) => {
     setError('');
     try { await putLibraryFolders(next); await load(); } catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo guardar.'); }

@@ -2,7 +2,8 @@ export type DocumentSource = { id: string; title: string; revision: string };
 export type LibraryDocument = DocumentSource & { content: string };
 export type Message = { role: 'user' | 'assistant'; content: string; tools?: string[]; sources?: DocumentSource[]; identity?: { profileId: string; files: { name: string; revision: string }[] } };
 export type Conversation = { id: string; messages: Message[]; profileId?: string };
-export type Status = { state: string; detail: string; csrf: string };
+export type HermesCommit = { verified: boolean | null; expected: string; installed?: string; dirty?: boolean };
+export type Status = { state: string; detail: string; csrf: string; commit?: HermesCommit };
 import type { HermesCatalog, HermesProfile, HermesFile } from '../../shared/hermes-catalog';
 import type { McpTools } from '../../shared/hermes-catalog';
 import type { HermesActivity } from '../../shared/hermes-activity';
@@ -156,3 +157,7 @@ export type HermesSummary = {
   words: { word: string; count: number }[];
 };
 export const getHermesSummary = () => request<HermesSummary>('/hermes/summary');
+
+export type LumaSettings = { name: string; about: string; register: string; humor: string; length: string };
+export const getLumaSettings = () => request<LumaSettings>('/luma');
+export const putLumaSettings = (settings: LumaSettings) => request<LumaSettings>('/luma', settings, 'PUT');

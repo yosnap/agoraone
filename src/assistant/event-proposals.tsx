@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { ApiError } from '../api/client';
 import { createEvent, dismissProposal, getCalendars, type CalendarInfo } from '../api/core';
 import { ModernSelect } from '../ui/modern-select';
 import { calendarOption } from '../calendar/calendar-target';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 export type ProposedEvent = { title: string; start: string; end: string; allDay: boolean; location: string | null; notes: string | null; calendar: string | null };
 type EventProposal = { id: string; event: ProposedEvent; state: 'open' | 'busy' | 'clash' | 'made' | 'dismissed'; result?: string };
@@ -59,9 +60,12 @@ function EventCard({ proposal, state, calendars }: { proposal: EventProposal; st
 }
 
 export function EventProposals({ state }: { state: ReturnType<typeof useEventProposals> }) {
+  return state.list.length ? <EventList state={state}/> : null;
+}
+
+/** Mounted only while a proposal is open: the calendars are read then, once, and never while rendering. */
+function EventList({ state }: { state: ReturnType<typeof useEventProposals> }) {
   const [calendars, setCalendars] = useState<CalendarInfo[]>([]);
-  const asked = useRef(false);
-  if (!asked.current && state.list.length) { asked.current = true; void getCalendars().then(found => setCalendars(found.calendars.filter(c => c.kind === 'event' && c.writable && !c.hidden))).catch(() => undefined); }
-  if (!state.list.length) return null;
+  useMountEffect(() => { void getCalendars().then(found => setCalendars(found.calendars.filter(c => c.kind === 'event' && c.writable && !c.hidden))).catch(() => undefined); });
   return <>{state.list.map(proposal => <EventCard key={proposal.id} proposal={proposal} state={state} calendars={calendars}/>)}</>;
 }

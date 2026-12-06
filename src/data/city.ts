@@ -14,10 +14,10 @@ export const places: Place[] = [
   { id: 'library', resourceId: 'library-lobby', name: 'Biblioteca', character: 'Luma', color: '#e7bd6a', position: [-7, 0, -4], description: 'Un lugar para tus ideas y lecturas.' },
 ];
 
-export function catalogPlaces(catalog: HermesCatalog | null): Place[] {
+export function catalogPlaces(catalog: HermesCatalog | null, lumaName = 'Luma'): Place[] {
   const used = new Set<BuildingStyle>();
   const entities: Omit<Place, 'position'>[] = [
-    ...places,
+    ...places.map(place => place.id === 'library' ? { ...place, character: lumaName } : place),
     ...(catalog?.profiles || []).map(profile => ({ id: profile.id, resourceId: profile.id, name: `Perfil · ${profile.label}`, character: profile.label,
       color: profile.color, description: profile.description, buildingStyle: profileStyle(profile.name, profile.description, used), kind: 'profile' as const })),
     ...(catalog?.spaces || []).filter(space => space.source !== 'workspace').map(space => ({ id: space.id, resourceId: space.id, name: `Espacio · ${space.label}`, character: '',

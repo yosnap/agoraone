@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getAgenda, getInbox, type Agenda, type InboxCounts, type InboxItem } from '../api/core';
 import { moduleOn, useModules } from '../shell/modules';
+import { useKeyedEffect } from '../ui/use-mount-effect';
 
 const time = (stamp: string) => new Date(stamp).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
 
@@ -10,12 +11,10 @@ const time = (stamp: string) => new Date(stamp).toLocaleTimeString('es-ES', { ho
 export function BrainToday({ discreet }: { discreet: boolean }) {
   const [agenda, setAgenda] = useState<Agenda | null>(null);
   const [inbox, setInbox] = useState<{ items: InboxItem[]; counts: InboxCounts } | null>(null);
-  const asked = useRef<boolean | null>(null);
-  if (asked.current !== discreet) {
-    asked.current = discreet;
-    void getAgenda('hoy').then(setAgenda).catch(() => setAgenda(null));
-    void getInbox('pending').then(setInbox).catch(() => setInbox(null));
-  }
+  useKeyedEffect(discreet, current => {
+    void getAgenda('hoy').then(found => { if (current()) setAgenda(found); }).catch(() => { if (current()) setAgenda(null); });
+    void getInbox('pending').then(found => { if (current()) setInbox(found); }).catch(() => { if (current()) setInbox(null); });
+  });
   const modules = useModules();
   const now = Date.now();
   const next = (moduleOn(modules, 'agenda') ? agenda?.events ?? [] : []).filter(event => event.allDay || new Date(event.end).getTime() > now).slice(0, 3);

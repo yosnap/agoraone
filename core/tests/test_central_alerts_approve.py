@@ -139,6 +139,7 @@ def test_the_list_has_the_exact_errand_but_no_href_token_nor_raw_detail(database
     shown = json.dumps(approval.listing(database), ensure_ascii=False)
     assert "/proyectos/" not in shown and "token" not in shown.lower() and "203.0.113.7" not in shown and "sk-abc" not in shown
     assert "Web Uno" in shown and "Seguridad" in shown
+    assert all(isinstance(item["detail"], str) for item in approval.listing(database))  # what Central says, cleaned, for the card
     database.execute("UPDATE central_alert_watch SET state = 'dismissed'")
     assert approval.listing(database) == []
 

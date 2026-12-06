@@ -1,17 +1,17 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getProjectLinks, type ProjectLinks } from '../api/clients';
 import type { OrcaProject } from '../api/core';
 import { crmdevOrg } from '../api/crmdev';
 import { OrcaLaunch } from './orca-launch';
 import { useOrcaProjects } from './orca-projects';
+import { useOnceWhen } from '../ui/use-mount-effect';
 
 /** For each CRMDev project linked with a Central project whose repository is in Orca, that Orca project. Empty while
  * Orca is off or not installed, so no button shows. The links are read once per view. */
 export function useCrmdevOrca(): Map<string, OrcaProject> {
   const orca = useOrcaProjects();
   const [links, setLinks] = useState<ProjectLinks | null>(null);
-  const asked = useRef(false);
-  if (!asked.current && orca.length) { asked.current = true; void getProjectLinks().then(setLinks).catch(() => undefined); }
+  useOnceWhen(orca.length > 0, () => { void getProjectLinks().then(setLinks).catch(() => undefined); });
   const found = new Map<string, OrcaProject>();
   if (!links) return found;
   const org = crmdevOrg();

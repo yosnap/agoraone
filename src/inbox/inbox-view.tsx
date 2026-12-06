@@ -12,11 +12,11 @@ import { MailCard } from './mail-card';
 import { ChatCard } from './chat-card';
 import { CallCard } from './call-card';
 import { useOrcaProjects } from '../orca/orca-projects';
-import { CentralAlerts } from './central-alert-card';
 import { moduleOn, modulesRead, useModules } from '../shell/modules';
 import '../calendar/calendar.css';
 import './inbox.css';
 import { ActionButton } from '../ui/action-button';
+import { useOnceWhen } from '../ui/use-mount-effect';
 
 const tabs: { state: InboxState; label: string }[] = [
   { state: 'pending', label: 'Pendientes' }, { state: 'done', label: 'Hechos' }, { state: 'dismissed', label: 'Descartados' },
@@ -88,7 +88,6 @@ export function InboxView({ discreet }: { discreet: boolean }) {
       await load();
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo archivar.'); }
   };
-  const asked = useRef(false);
   const request = useRef(0);  // only the latest read is shown (a slow answer for another tab is dropped)
   const chatKey = useRef<boolean | null>(null);  // whether a Zernio key is saved, read once from the core (not from Zernio)
   const loadChats = async (which: InboxState, mine: number) => {
@@ -122,7 +121,7 @@ export function InboxView({ discreet }: { discreet: boolean }) {
     catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo leer la Bandeja.'); if (mine === request.current) setItems(current => current ?? []); }
     await reading;
   };
-  if (!asked.current && modulesRead()) { asked.current = true; void load(); }  // once the modules say whether WhatsApp is on
+  useOnceWhen(modulesRead(), () => void load());  // once the modules say whether WhatsApp is on
   const show = (which: InboxState) => { setState(which); setItems(null); setChats([]); setCalls([]); setSelected(new Set()); void load(which); };
   const said = (next: InboxState) => setNote(next === 'done' ? 'Marcado como hecho.' : next === 'dismissed' ? 'Descartado.' : 'Vuelve a Pendientes.');
   const decide = async (item: InboxItem, next: InboxState) => {
@@ -217,7 +216,6 @@ export function InboxView({ discreet }: { discreet: boolean }) {
     {callProblem && <LoadError message={`Llamadas: ${callProblem}`}/>}
     {error && <LoadError message={error} onRetry={() => void load()}/>}
     {note && <p className="ok-note" role="status">{note}</p>}
-    {moduleOn(modules, 'central') && state === 'pending' && <CentralAlerts onNote={noted}/>}
     {items === null ? <Loading label="Leyendo la Bandeja" lines={4}/>
       : cards.length > 0 && shown.length === 0 ? <p className="muted">Nada coincide con la búsqueda.</p>
       : cards.length === 0 ? !error && <p className="muted">{state === 'pending' ? 'No hay nada pendiente. Si acabas de conectar una cuenta, los resúmenes llegan en unos minutos.' : 'Nada por aquí.'}</p>

@@ -323,6 +323,65 @@ def media_type(data: bytes) -> str | None:
     return None
 
 
+def _money_text(value) -> str:
+    """An amount the way the form shows it: two decimals and a comma."""
+    shown = amount(value)
+    return shown.replace(".", ",") if shown else ""
+
+
+def _percent_text(rate) -> str:
+    """A rate read as a fraction (0.10) in percent for the form (10)."""
+    try:
+        value = round(float(rate) * 100, 2)
+    except (TypeError, ValueError):
+        return ""
+    return f"{value:g}".replace(".", ",")
+
+
+def read_for_form(found: dict) -> dict:
+    """What the model read from a receipt, as the review form shows it: texts with a comma, rates in percent."""
+    return {"supplier": found.get("issuer") or "", "taxId": found.get("issuerTaxId"), "issuedOn": found.get("issuedOn"),
+            "number": found.get("number") or "", "base": _money_text(found.get("base")), "vatRate": _percent_text(found.get("vatRate")),
+            "vat": _money_text(found.get("vat")), "withholdingRate": _percent_text(found.get("withholdingRate")),
+            "withholding": _money_text(found.get("withholding")), "total": _money_text(found.get("total")),
+            "currency": found.get("currency") or "EUR",
+            "vatLines": [{"rate": _percent_text(l["rate"]), "base": _money_text(l["base"]), "vat": _money_text(l["vat"])} for l in found.get("vatLines") or []],
+            "warning": "Las líneas de IVA que aparecen en el documento no suman su total: revisa los importes." if found.get("vatMismatch") else None}
+
+
+def _rate(value) -> float | None:
+    """A rate typed in percent (21, 10,5) as a fraction; nothing typed is no rate."""
+    if value in (None, ""):
+        return None
+    shown = amount(value)
+    if shown is None or not 0 <= float(shown) <= 100:
+        raise FiscalError("Los porcentajes van de 0 a 100.")
+    return round(float(shown) / 100, 4)
+
+
+def _vat_lines(raw) -> list[dict]:
+    """Lines typed in the form [{rate (percent), base, vat}] checked and turned into {rate (fraction), base, vat}."""
+    lines = []
+    for item in raw or []:
+        item = item if isinstance(item, dict) else item.model_dump()
+        base, vat, rate = _optional_amount(item.get("base")), _optional_amount(item.get("vat")), _rate(item.get("rate"))
+        if base is None and vat is None and rate is None:
+            continue  # an empty line
+        if base is None or rate is None:
+            raise FiscalError("Cada tipo de IVA necesita su base y su porcentaje.")
+        lines.append({"rate": rate, "base": base, "vat": vat if vat is not None else f"{float(base) * rate:.2f}"})
+    return lines
+
+
+def _optional_amount(value) -> str | None:
+    if value in (None, ""):
+        return None
+    shown = amount(value)
+    if shown is None:
+        raise FiscalError("Hay un importe que no se entiende.")
+    return shown
+
+
 def file_invoice(connection: sqlite3.Connection, folder: dict, root: Path, data: bytes, fields: dict, message_id: int | None,
                  doubts: list[str], category: str | None = None, receipt_id: int | None = None) -> dict:
     """Writes the document in its folder (never over another file) and records it, once per message and once
@@ -367,14 +426,28 @@ def file_invoice(connection: sqlite3.Connection, folder: dict, root: Path, data:
         raise FiscalError("No se pudo escribir en la carpeta fiscal (¿disco lleno o iCloud sin conexión?).") from error
     tax_id = (fields.get("taxId") or "").strip().upper() or None
     currency = (fields.get("currency") or "EUR").upper()[:3]
+    base, vat, withholding = (_optional_amount(fields.get(key)) for key in ("base", "vat", "withholding"))
+    vat_rate, withholding_rate = _rate(fields.get("vatRate")), _rate(fields.get("withholdingRate"))
+    if vat is None and base is not None and vat_rate is not None:
+        vat = f"{float(base) * vat_rate:.2f}"  # the tax amount follows from base and rate when it was left empty
+    if withholding is None and base is not None and withholding_rate is not None:
+        withholding = f"{float(base) * withholding_rate:.2f}"
+    number = (fields.get("number") or "").strip()[:40] or None
+    lines = _vat_lines(fields.get("vatLines"))
+    if len(lines) > 1:  # several rates in one document: the totals are the sums, and there is no single rate
+        base = f"{sum(float(l['base']) for l in lines):.2f}"
+        vat = f"{sum(float(l['vat']) for l in lines):.2f}"
+        vat_rate = None
+    else:
+        lines = []
     try:
         cursor = connection.execute(
             """INSERT INTO invoice (folder_id, category, receipt_id, direction, message_id, supplier, tax_id, issued_on, base, vat, total,
-                                    currency, notes, doubts, quarter, path, sha256, filed_at)
-               VALUES (?, ?, ?, 'received', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (folder["id"], category, receipt_id, message_id, supplier[:120], tax_id, issued_on, amount(fields.get("base")), amount(fields.get("vat")), total, currency,
+                                    currency, notes, doubts, quarter, path, sha256, filed_at, number, vat_rate, withholding, withholding_rate, vat_lines)
+               VALUES (?, ?, ?, 'received', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (folder["id"], category, receipt_id, message_id, supplier[:120], tax_id, issued_on, base, vat, total, currency,
              (fields.get("notes") or None), json.dumps([d[:300] for d in doubts][:10], ensure_ascii=False), f"{year}-{quarter}T", relative,
-             digest, now()),
+             digest, now(), number, vat_rate, withholding, withholding_rate, json.dumps(lines) if lines else None),
         )
     except sqlite3.Error as error:
         target.unlink(missing_ok=True)  # the file we just wrote, nothing else
@@ -416,7 +489,8 @@ def invoices(connection: sqlite3.Connection, quarter: str | None = None, folder_
     known = directory(connection) if any(r["direction"] == "issued" for r in rows) else []
     return [{"id": r["id"], "folderId": r["folder_id"], "category": r["category"], "direction": r["direction"], "messageId": r["message_id"], "supplier": r["supplier"], "taxId": r["tax_id"],
              "client": client_named(known, r["tax_id"]) if r["direction"] == "issued" else None,
-             "issuedOn": r["issued_on"], "base": r["base"], "vat": r["vat"], "total": r["total"], "currency": r["currency"],
+             "issuedOn": r["issued_on"], "number": r["number"] or "", "base": r["base"], "vatRate": r["vat_rate"], "vat": r["vat"],
+             "vatLines": json.loads(r["vat_lines"]) if r["vat_lines"] else [], "withholdingRate": r["withholding_rate"], "withholding": r["withholding"], "total": r["total"], "currency": r["currency"],
              "notes": r["notes"], "doubts": json.loads(r["doubts"]), "quarter": r["quarter"], "path": r["path"]} for r in rows]
 
 

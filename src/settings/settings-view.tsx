@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { AssistantSettingsCard } from './settings-assistant';
+import { LumaSettingsCard } from './settings-luma';
 import { PrivacySettingsCard } from './settings-privacy';
 import { BackupsCard } from './settings-backups';
 import { MailSettingsCard } from './settings-mail';
@@ -33,7 +34,7 @@ type Tab = { id: string; label: string; cards: (onOpen: (section: Section) => vo
 const tabs: Tab[] = [
   { id: 'general', label: 'General', cards: () => <AppearanceCard/> },
   { id: 'instalacion', label: 'Instalación', cards: onOpen => <><InstallSettingsCard/><ModulesSettingsCard onOpen={onOpen}/></> },
-  { id: 'asistente', label: 'Asistente', cards: () => <AssistantSettingsCard/> },
+  { id: 'asistente', label: 'Asistente', cards: () => <><AssistantSettingsCard/><LumaSettingsCard/></> },
   { id: 'correo', label: 'Correo', cards: () => <><MailSettingsCard/><MailRulesCard/></> },
   { id: 'whatsapp', label: 'WhatsApp', cards: () => <WhatsAppSettingsCard/> },
   { id: 'jev', label: 'Jev', cards: () => <JevSettingsCard/> },

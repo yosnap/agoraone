@@ -18,6 +18,9 @@ SYSTEM = (
     "iva_importe, irpf_tipo (en porcentaje: 15, 7 o 1), irpf_importe, total (importe final pagado), moneda (código ISO: EUR, USD…).\n"
     "Importes como números con punto decimal (1234.56). Si un dato no aparece, null. Si la factura no lleva IVA "
     "(inversión del sujeto pasivo, extranjera), iva_tipo 0 e iva_importe 0.\n"
+    "Si el documento mezcla varios tipos de IVA (el cuadro resumen de IVA de un ticket: 10 %, 21 %, 4 %, exento 0 %), añade iva_desglose: "
+    "una lista con una entrada {\"tipo\": 10, \"base\": 20.0, \"cuota\": 2.0} por cada tipo que aparezca; base e iva_importe son entonces "
+    "las sumas de todas las líneas. Sin varios tipos, no pongas iva_desglose.\n"
     "Responde solo con JSON: {\"docs\": [{\"n\": 1, \"emisor\": \"…\", …}]}"
 )
 
@@ -50,6 +53,19 @@ def _rate(value, base=None, tax=None) -> float | None:
     if base is not None and tax is not None:
         readings.sort(key=lambda r: abs(float(base) * r - float(tax)))
     return round(readings[0], 4)
+
+
+def _vat_lines(raw) -> list[dict]:
+    """The VAT summary of a document, one line per rate: [{rate (fraction), base, vat}]; malformed lines are dropped."""
+    lines = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        base, vat = amount(item.get("base")), amount(item.get("cuota"))
+        rate = _rate(item.get("tipo"), base, vat)
+        if base is not None and rate is not None:
+            lines.append({"rate": rate, "base": base, "vat": vat if vat is not None else f"{float(base) * rate:.2f}"})
+    return lines
 
 
 def _day(value) -> str | None:
@@ -88,11 +104,23 @@ def parse(reply: str, count: int) -> dict[int, dict]:
         currency = _text(item.get("moneda"), 3)
         number = lambda key: amount(item.get(key)) if item.get(key) is not None else None  # noqa: E731
         base, vat, withholding = number("base"), number("iva_importe"), number("irpf_importe")
+        lines = _vat_lines(item.get("iva_desglose"))
+        mismatch = False
+        if lines:
+            sum_base, sum_vat = sum(float(l["base"]) for l in lines), sum(float(l["vat"]) for l in lines)
+            total = amount(item.get("total"))
+            held = float(withholding) if withholding is not None else 0.0
+            if total is not None and abs(sum_base + sum_vat - held - float(total)) > 0.02:
+                mismatch, lines = True, []  # the lines do not add up to the total: kept out, said as a doubt
+            else:
+                base, vat = f"{sum_base:.2f}", f"{sum_vat:.2f}"
+        rates = {l["rate"] for l in lines}
         found[item["n"]] = {
+            "vatLines": lines if len(lines) > 1 else [], "vatMismatch": mismatch,
             "issuer": _text(item.get("emisor"), 120), "issuerTaxId": _tax_id(item.get("nif_emisor")),
             "receiver": _text(item.get("receptor"), 120), "receiverTaxId": _tax_id(item.get("nif_receptor")),
             "number": _text(item.get("numero"), 40), "issuedOn": _day(item.get("fecha")),
-            "base": base, "vatRate": _rate(item.get("iva_tipo"), base, vat), "vat": vat,
+            "base": base, "vatRate": (rates.pop() if len(rates) == 1 else None) if lines else _rate(item.get("iva_tipo"), base, vat), "vat": vat,
             "withholdingRate": _rate(item.get("irpf_tipo"), base, withholding), "withholding": withholding,
             "total": number("total"),
             "currency": currency.upper() if currency and re.fullmatch(r"[A-Za-z]{3}", currency) else None,

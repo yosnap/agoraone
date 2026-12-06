@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { linkClient, linkCrmdevClient, type DirectoryClient } from '../api/clients';
 import { refreshCentral } from '../api/core';
 import { getCrmdevOrgs, refreshCrmdevClients, type CrmdevOrg } from '../api/crmdev';
@@ -12,6 +12,7 @@ import { Loading } from '../ui/load-state';
 import { ModernSelect } from '../ui/modern-select';
 import { placements } from './clients-view';
 import { ActionButton } from '../ui/action-button';
+import { useOnceWhen } from '../ui/use-mount-effect';
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -46,11 +47,7 @@ export function ClientPlacement({ client, can, onDone }: {
   // With several organizations of CRMDev the user says which one the client goes to (only those with a key).
   const [orgs, setOrgs] = useState<CrmdevOrg[]>([]);
   const [chosenOrg, setChosenOrg] = useState('');
-  const askedOrgs = useRef(false);
-  if (!askedOrgs.current && can.crmdev) {
-    askedOrgs.current = true;
-    void getCrmdevOrgs().then(found => setOrgs(found.orgs.filter(o => o.hasKey))).catch(() => undefined);
-  }
+  useOnceWhen(!!can.crmdev, () => { void getCrmdevOrgs().then(found => setOrgs(found.orgs.filter(o => o.hasKey))).catch(() => undefined); });
   const org = orgs.find(o => o.id === chosenOrg) ?? orgs[0];
   const crmdev = useCrmdevChange(crmdevKey, said => { setWhere(null); onDone(said); }, org?.id ?? null);
   const options = placements(client, can);

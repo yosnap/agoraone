@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { chooseRepoFolder, getRepoFolders, removeRepoFolder, type RepoFolder } from '../api/central-alerts';
 import { LoadError } from '../ui/load-state';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const FILTER_FROM = 8;
 
@@ -10,14 +11,13 @@ export function RepoFolders() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
-  const asked = useRef(false);
   const run = async (repo: string, work: () => Promise<{ repos: RepoFolder[] }>) => {
     setBusy(repo); setError('');
     try { setRepos((await work()).repos); }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'No se pudo guardar la carpeta.'); }
     finally { setBusy(''); }
   };
-  if (!asked.current) { asked.current = true; getRepoFolders().then(data => setRepos(data.repos)).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer los repositorios.')); }
+  useMountEffect(() => { getRepoFolders().then(data => setRepos(data.repos)).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer los repositorios.')); });
   const all = repos ?? [];
   const own = all.filter(item => item.path).length;
   const wanted = query.trim().toLowerCase();

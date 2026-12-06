@@ -1,8 +1,9 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { getCallsLog, getCallsSettings, putCallsSettings, type CallMode, type CallRuleName, type CallsLogPage, type CallsSettings } from '../api/core';
 import { ModernSelect } from '../ui/modern-select';
 import { Loading, LoadError } from '../ui/load-state';
 import { ActionButton } from '../ui/action-button';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 const RULE_NAMES: CallRuleName[] = ['meetings', 'commitments', 'orders', 'daily', 'central_alerts'];
 const modes = [{ value: 'message', label: 'Mandar un mensaje' }, { value: 'call', label: 'Llamar' }];
@@ -23,13 +24,12 @@ export function CallsSettingsCard() {
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [log, setLog] = useState<CallsLogPage>({ rows: [], page: 1, pages: 1, total: 0 });
-  const asked = useRef(false);
   const show = (found: CallsSettings) => { setState(found); setLog({ rows: found.log, page: 1, pages: found.logPages, total: found.logTotal }); setForm({ cap: String(found.cap), quietFrom: found.quietFrom, quietTo: found.quietTo, hour: found.daily.hour ?? '08:30' }); };
   const load = () => {
     setError('');
     getCallsSettings().then(show).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudo leer el ajuste de Llamadas.'));
   };
-  if (!asked.current) { asked.current = true; load(); }
+  useMountEffect(() => { load(); });
   const go = async (page: number) => {
     setBusy(true); setError('');
     try { setLog(await getCallsLog(page)); }

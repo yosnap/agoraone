@@ -91,13 +91,13 @@ fn docx_fixture(text: &str, oversized: bool) -> Vec<u8> {
 #[test]
 fn ejemplos_por_id_utf8_y_revision() {
     let (_dir, root) = temp();
-    fs::write(root.join("bienvenida.txt"), "Texto de prueba con acentos: lectura.").unwrap();
-    let document = read_example(&root, "welcome").unwrap();
+    fs::write(root.join("guia-biblioteca-luma.txt"), "Texto de prueba con acentos: lectura.").unwrap();
+    let document = read_example(&root, "library-guide").unwrap();
     assert!(document.content.contains("acentos"));
     assert_eq!(document.revision.len(), 64);
-    fs::write(root.join("bienvenida.txt"), "Versión nueva").unwrap();
-    assert_ne!(read_example(&root, "welcome").unwrap().revision, document.revision);
-    for id in ["../.env", "/etc/passwd", "bienvenida.txt", "%2e%2e", "constructor", "unknown"] {
+    fs::write(root.join("guia-biblioteca-luma.txt"), "Versión nueva").unwrap();
+    assert_ne!(read_example(&root, "library-guide").unwrap().revision, document.revision);
+    for id in ["../.env", "/etc/passwd", "guia-biblioteca-luma.txt", "%2e%2e", "constructor", "unknown"] {
         assert!(read_example(&root, id).is_err(), "{id}");
     }
 }
@@ -107,25 +107,25 @@ fn ejemplos_rechazan_enlaces_raiz_redirigida_tamano_y_binarios() {
     let (_dir, base) = temp();
     let root = base.join("root");
     fs::create_dir(&root).unwrap();
-    let (outside, file) = (base.join("outside.txt"), root.join("bienvenida.txt"));
+    let (outside, file) = (base.join("outside.txt"), root.join("guia-biblioteca-luma.txt"));
     fs::write(&outside, "No autorizado").unwrap();
     symlink(&outside, &file).unwrap();
-    assert!(read_example(&root, "welcome").is_err());
+    assert!(read_example(&root, "library-guide").is_err());
     remove_test_link(&file).unwrap();
     fs::hard_link(&outside, &file).unwrap();
-    assert!(read_example(&root, "welcome").is_err());
+    assert!(read_example(&root, "library-guide").is_err());
     fs::remove_file(&file).unwrap();
     for bytes in ["x".repeat(24577).into_bytes(), vec![0xff, 0xfe], b"text\0data".to_vec()] {
         fs::write(&file, bytes).unwrap();
-        assert!(read_example(&root, "welcome").is_err());
+        assert!(read_example(&root, "library-guide").is_err());
     }
     fs::write(&file, "válido").unwrap();
-    assert!(read_example(&root, "welcome").is_ok());
+    assert!(read_example(&root, "library-guide").is_ok());
     symlink(&root, base.join("alias")).unwrap();
-    assert!(read_example(&base.join("alias"), "welcome").is_err());
+    assert!(read_example(&base.join("alias"), "library-guide").is_err());
     fs::remove_file(&file).unwrap();
     fs::create_dir(&file).unwrap();
-    assert!(read_example(&root, "welcome").is_err());
+    assert!(read_example(&root, "library-guide").is_err());
 }
 
 #[test]
@@ -266,7 +266,7 @@ async fn rutas_de_la_biblioteca_propietario_csrf_limites_y_ejemplos_protegidos()
     let (_dir, base) = temp();
     let examples = base.join("ejemplos");
     fs::create_dir(&examples).unwrap();
-    fs::write(examples.join("bienvenida.txt"), "Clave del ejemplo: FARO-274").unwrap();
+    fs::write(examples.join("guia-biblioteca-luma.txt"), "Clave del ejemplo: FARO-274").unwrap();
     let hermes = HermesLocation { root: base.clone(), installation: base.join("hermes-agent"), python: base.join("python"), source: "test".into() };
     let config = Config { data: base.join("datos"), web: base.clone(), hosts: vec![HOST.into()], hermes, obsidian_registry: None, examples, extractor: extractor() };
     let state = AppState::new(config, TOKEN, None);
@@ -275,11 +275,11 @@ async fn rutas_de_la_biblioteca_propietario_csrf_limites_y_ejemplos_protegidos()
     assert_eq!(status, StatusCode::OK);
     assert_eq!((list["permissions"].clone(), list["documents"].as_array().unwrap().len()), (json!(["read"]), 2));
     assert!(!list.to_string().contains("filename"));
-    let (_, welcome) = call(&state, "GET", "/api/library/documents/welcome", OWNER, false, None).await;
+    let (_, welcome) = call(&state, "GET", "/api/library/documents/library-guide", OWNER, false, None).await;
     assert!(welcome["content"].as_str().unwrap().contains("FARO-274"));
     assert_eq!(call(&state, "GET", "/api/library/documents/unknown", OWNER, false, None).await.0, StatusCode::NOT_FOUND);
     assert_eq!(call(&state, "GET", "/api/library/documents/note-000000000000000000000000", OWNER, false, None).await.0, StatusCode::NOT_FOUND);
-    let (status, body) = call(&state, "POST", "/api/library/documents/welcome", OWNER, true, Some(json!({ "content": "reescribir" }).to_string())).await;
+    let (status, body) = call(&state, "POST", "/api/library/documents/library-guide", OWNER, true, Some(json!({ "content": "reescribir" }).to_string())).await;
     assert_eq!((status, body), (StatusCode::METHOD_NOT_ALLOWED, json!({ "error": "Operación no disponible en la biblioteca." })));
     assert_eq!(call(&state, "GET", "/api/library/otra", OWNER, false, None).await.0, StatusCode::METHOD_NOT_ALLOWED);
 
@@ -304,8 +304,8 @@ async fn rutas_de_la_biblioteca_propietario_csrf_limites_y_ejemplos_protegidos()
 
     // Examples cannot be renamed or deleted; another owner cannot touch a copy.
     let rename = json!({ "title": "Otro título" }).to_string();
-    assert_eq!(call(&state, "PATCH", "/api/library/documents/welcome", OWNER, true, Some(rename.clone())).await.0, StatusCode::NOT_FOUND);
-    assert_eq!(call(&state, "DELETE", "/api/library/documents/welcome", OWNER, true, None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(call(&state, "PATCH", "/api/library/documents/library-guide", OWNER, true, Some(rename.clone())).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(call(&state, "DELETE", "/api/library/documents/library-guide", OWNER, true, None).await.0, StatusCode::NOT_FOUND);
     assert_eq!(call(&state, "PATCH", &path, OTHER, true, Some(rename.clone())).await.0, StatusCode::NOT_FOUND);
     assert_eq!(call(&state, "PATCH", &path, OWNER, true, Some(json!({ "title": "../x" }).to_string())).await.0, StatusCode::BAD_REQUEST);
     let (status, renamed) = call(&state, "PATCH", &path, OWNER, true, Some(rename)).await;
@@ -325,5 +325,14 @@ async fn rutas_de_la_biblioteca_propietario_csrf_limites_y_ejemplos_protegidos()
         let (status, failed) = call(&state, "POST", "/api/library/imports", OWNER, true, Some(json!({ "name": "roto.pdf", "base64": b64(b"no es un pdf") }).to_string())).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(failed["error"].as_str().unwrap().starts_with("No se pudo extraer el texto"));
+    }
+}
+
+#[test]
+fn the_shipped_examples_are_readable_and_within_the_limit() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/library-test");
+    for id in ["library-guide", "quick-guide"] {
+        let document = read_example(&root, id).unwrap_or_else(|error| panic!("{id}: {error:?}"));
+        assert!(document.content.len() <= 24 * 1024 && !document.content.is_empty(), "{id}");
     }
 }

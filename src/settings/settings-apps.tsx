@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getApps, putAllowedApps, type InstalledApp } from '../api/core';
 import { LoadError, Loading } from '../ui/load-state';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 /** The apps Watson may open without asking (1.5): picked from the ones installed on this computer. Any
  * other installed app can still be opened, after a «sí»; nothing is ever closed or changed. */
@@ -9,8 +10,7 @@ export function AppsSettingsCard() {
   const [allowed, setAllowed] = useState<string[]>([]);
   const [filter, setFilter] = useState('');
   const [error, setError] = useState('');
-  const asked = useRef(false);
-  if (!asked.current) { asked.current = true; void getApps().then(found => { setApps(found.apps); setAllowed(found.allowed); }).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer las aplicaciones.')); }
+  useMountEffect(() => { void getApps().then(found => { setApps(found.apps); setAllowed(found.allowed); }).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer las aplicaciones.')); });
   const toggle = async (id: string) => {
     const next = allowed.includes(id) ? allowed.filter(a => a !== id) : [...allowed, id];
     setError('');

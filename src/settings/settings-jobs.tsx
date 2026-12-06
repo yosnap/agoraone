@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getHermesCatalog } from '../api/client';
 import { getJobsSettings, putJobsSettings } from '../api/core';
 import { LoadError } from '../ui/load-state';
 import { ModernSelect } from '../ui/modern-select';
+import { useMountEffect } from '../ui/use-mount-effect';
 
 /** Trabajos: which Hermes profile is the central bot, the recipient a new commission («encargo») starts with. */
 export function JobsSettingsCard() {
@@ -10,14 +11,12 @@ export function JobsSettingsCard() {
   const [profiles, setProfiles] = useState<{ value: string; label: string }[]>([]);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
-  const asked = useRef(false);
-  if (!asked.current) {
-    asked.current = true;
+  useMountEffect(() => {
     // Each on its own: an unreadable Hermes catalog does not hide the saved choice.
     getJobsSettings().then(settings => setCentral(settings.central)).catch(failure => setError(failure instanceof Error ? failure.message : 'No se pudieron leer los ajustes de Trabajos.'));
     getHermesCatalog().then(catalog => setProfiles(catalog.profiles.map(p => ({ value: p.name, label: p.name === 'default' ? `${p.label || 'Hermes principal'} (perfil raíz)` : p.label || p.name }))))
       .catch(() => setError('No se pudo leer la lista de perfiles de Hermes.'));
-  }
+  });
   const change = async (value: string) => {
     setError(''); setSaved('');
     try { setCentral((await putJobsSettings({ central: value })).central); setSaved('Bot central guardado.'); }
